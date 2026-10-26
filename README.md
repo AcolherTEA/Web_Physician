@@ -1,6 +1,8 @@
 # Acolher TEA — Web Physician
 
-Painel web em **Next.js (App Router) + TypeScript + Tailwind**, consumindo a API do `Backend_Server`.
+Painel web em **Next.js (App Router) + TypeScript + Tailwind**, previsto para consumir a API do `Backend_Server`.
+
+> **Estado atual:** scaffold (health check). Cadastro de pacientes, convites de cuidador e clínica ainda **não** estão ligados à API — use o Backend + Mobile Caregiver (ou integração futura) para esses fluxos.
 
 ## Pré-requisitos
 
