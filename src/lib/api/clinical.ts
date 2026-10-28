@@ -19,6 +19,8 @@ export type Medication = {
   schedule?: Array<{ id: string; dueTime: string; periodOfDay?: string | null }>;
   createdAt?: string | null;
   updatedAt?: string | null;
+  originConsultationId?: string | null;
+  lastConsultationId?: string | null;
 };
 
 export type Administration = {
@@ -94,6 +96,7 @@ export type AttachmentMeta = {
   contentType: string;
   sizeBytes: number;
   entityType?: string | null;
+  entityId?: string | null;
   createdAt: string;
 };
 
@@ -125,6 +128,7 @@ export type SaveMedicationBody = {
   intervalHours?: number;
   anchorTime?: string;
   periods?: string[];
+  consultationId?: string;
 };
 
 export function listMedications(patientId: string) {

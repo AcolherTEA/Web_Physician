@@ -3,12 +3,15 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ClipboardPlus, FileText, Paperclip, Stethoscope } from "lucide-react";
+import { Suspense } from "react";
+
+import { useEmbedMode, withEmbed } from "@/lib/embed";
 
 const CARDS = [
   {
     href: "medications",
     title: "Medicações",
-    body: "Prescrever, ajustar e acompanhar adesão.",
+    body: "Prescrever, ajustar e acompanhar adesão — incluindo doses avulsas do cuidador.",
     icon: ClipboardPlus,
   },
   {
@@ -31,8 +34,9 @@ const CARDS = [
   },
 ] as const;
 
-export default function CareHubPage() {
+function CareHubInner() {
   const params = useParams<{ id: string }>();
+  const embed = useEmbedMode();
   const base = `/patients/${params.id}`;
 
   return (
@@ -46,7 +50,7 @@ export default function CareHubPage() {
           return (
             <Link
               key={card.href}
-              href={`${base}/${card.href}`}
+              href={withEmbed(`${base}/${card.href}`, embed)}
               className="rounded-2xl border border-line bg-card p-5 shadow-[var(--shadow-card)] transition hover:border-primary/50"
             >
               <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary-soft text-primary">
@@ -61,5 +65,13 @@ export default function CareHubPage() {
         })}
       </div>
     </div>
+  );
+}
+
+export default function CareHubPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-muted">Carregando…</p>}>
+      <CareHubInner />
+    </Suspense>
   );
 }

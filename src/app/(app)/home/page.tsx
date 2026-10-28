@@ -1,9 +1,11 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   ClipboardPlus,
-  MailPlus,
   Plus,
   UserPlus,
 } from "lucide-react";
@@ -11,6 +13,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useMemo, useState, type ReactNode } from "react";
 
+import { ManageConsultationActions } from "@/components/manage-consultation-actions";
 import {
   Avatar,
   Badge,
@@ -20,18 +23,25 @@ import {
   MetricCard,
   SearchField,
   SectionCard,
-  reasonBadgeVariant,
 } from "@/components/ui";
-import { getAttentionInbox, type AttentionItem } from "@/lib/api/clinical";
+import {
+  addDays,
+  dayStats,
+  endOfLocalDay,
+  formatTime,
+  plannedEnd,
+  plannedStart,
+  startOfLocalDay,
+  toDateKey,
+} from "@/lib/consultation-agenda";
 import { authErrorMessage } from "@/lib/api/client";
+import {
+  listMyConsultations,
+  startConsultation,
+  type Consultation,
+  type ConsultationStatus,
+} from "@/lib/api/consultations";
 import { useAuthStore } from "@/stores/auth-store";
-
-const REASON_LABEL: Record<string, string> = {
-  LATE_DIARY: "Diário atrasado",
-  CRISIS: "Crise recente",
-  PENDING_CAREGIVER: "Cuidador pendente",
-  LOW_ADHERENCE: "Adesão baixa",
-};
 
 function greetingForHour(hour: number) {
   if (hour < 12) return "Bom dia";
@@ -39,47 +49,87 @@ function greetingForHour(hour: number) {
   return "Boa noite";
 }
 
-function formatLongDate(d = new Date()) {
-  return d.toLocaleDateString("pt-BR", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  });
-}
-
 function firstName(fullName: string) {
   return fullName.trim().split(/\s+/)[0] || "doutor(a)";
 }
 
-export default function AttentionHomePage() {
+function statusLabel(status: ConsultationStatus) {
+  switch (status) {
+    case "SCHEDULED":
+      return "Agendada";
+    case "IN_PROGRESS":
+      return "Em andamento";
+    case "COMPLETED":
+      return "Concluída";
+    case "CANCELLED":
+      return "Cancelada";
+    default:
+      return status;
+  }
+}
+
+function statusVariant(
+  status: ConsultationStatus,
+): "pending" | "success" | "muted" | "crisis" | "default" | "late" {
+  switch (status) {
+    case "SCHEDULED":
+      return "pending";
+    case "IN_PROGRESS":
+      return "default";
+    case "COMPLETED":
+      return "success";
+    case "CANCELLED":
+      return "muted";
+    default:
+      return "muted";
+  }
+}
+
+function rowTone(c: Consultation, now: Date): "late" | "missed" | null {
+  if (c.status !== "SCHEDULED") return null;
+  const end = plannedEnd(c);
+  const start = plannedStart(c);
+  if (!end || !start) return null;
+  if (end.getTime() < now.getTime()) return "missed";
+  if (start.getTime() < now.getTime()) return "late";
+  return null;
+}
+
+export default function AgendaHomePage() {
   const router = useRouter();
   const session = useAuthStore((s) => s.session);
   const [search, setSearch] = useState("");
+  const [day, setDay] = useState(() => startOfLocalDay(new Date()));
+  const now = useMemo(() => new Date(), []);
+
+  const from = startOfLocalDay(day);
+  const to = endOfLocalDay(day);
 
   const query = useQuery({
-    queryKey: ["attention"],
-    queryFn: getAttentionInbox,
+    queryKey: ["my-consultations", from.toISOString(), to.toISOString()],
+    queryFn: () => listMyConsultations(from.toISOString(), to.toISOString()),
     enabled: !!session,
+    refetchInterval: 60_000,
   });
 
-  const items = useMemo(() => query.data ?? [], [query.data]);
+  const items = useMemo(() => {
+    const list = [...(query.data ?? [])];
+    list.sort((a, b) => {
+      const sa = a.scheduledAt ? new Date(a.scheduledAt).getTime() : 0;
+      const sb = b.scheduledAt ? new Date(b.scheduledAt).getTime() : 0;
+      return sa - sb;
+    });
+    return list;
+  }, [query.data]);
 
-  const metrics = useMemo(() => {
-    const crises = items.filter(
-      (i) => i.reasons.includes("CRISIS") || i.crisisCount7d > 0,
-    ).length;
-    const meds = items.reduce((acc, i) => acc + (i.skippedMeds7d || 0), 0);
-    const pending = items.filter(
-      (i) =>
-        i.reasons.includes("PENDING_CAREGIVER") || i.profileStatus === "PENDING_CAREGIVER",
-    ).length;
-    return {
-      attention: items.length,
-      crises,
-      meds,
-      pending,
-    };
-  }, [items]);
+  const stats = useMemo(() => dayStats(items, now), [items, now]);
+
+  const isToday = toDateKey(day) === toDateKey(now);
+  const dayLabel = day.toLocaleDateString("pt-BR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
 
   function onSearch(e: FormEvent) {
     e.preventDefault();
@@ -87,7 +137,6 @@ export default function AttentionHomePage() {
     router.push(q ? `/patients?q=${encodeURIComponent(q)}` : "/patients");
   }
 
-  const now = new Date();
   const greet = greetingForHour(now.getHours());
   const name = session ? firstName(session.user.fullName) : "";
 
@@ -95,10 +144,17 @@ export default function AttentionHomePage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="text-sm capitalize text-muted">{formatLongDate(now)}</p>
+          <p className="text-sm capitalize text-muted">{dayLabel}</p>
           <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-text-strong md:text-4xl">
             {greet}, {name}
           </h1>
+          <p className="mt-1 text-sm text-muted">
+            {isToday
+              ? "Suas consultas de hoje"
+              : day.getTime() < startOfLocalDay(now).getTime()
+                ? "Consultas deste dia passado"
+                : "Consultas deste dia futuro"}
+          </p>
         </div>
         <form
           onSubmit={(e) => void onSearch(e)}
@@ -119,45 +175,90 @@ export default function AttentionHomePage() {
         </form>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-card px-4 py-3 shadow-[var(--shadow-card)]">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="rounded-xl border border-line p-2 text-text-strong hover:bg-soft"
+            onClick={() => setDay((d) => addDays(d, -1))}
+            aria-label="Dia anterior"
+          >
+            <ChevronLeft size={18} />
+          </button>
+          <button
+            type="button"
+            className="rounded-xl border border-line px-3 py-2 text-sm font-semibold text-text-strong hover:bg-soft"
+            onClick={() => setDay(startOfLocalDay(new Date()))}
+          >
+            Hoje
+          </button>
+          <button
+            type="button"
+            className="rounded-xl border border-line p-2 text-text-strong hover:bg-soft"
+            onClick={() => setDay((d) => addDays(d, 1))}
+            aria-label="Próximo dia"
+          >
+            <ChevronRight size={18} />
+          </button>
+          <span className="ml-1 inline-flex items-center gap-1.5 text-sm font-semibold capitalize text-text-strong">
+            <CalendarDays size={16} className="text-primary" />
+            {dayLabel}
+          </span>
+        </div>
+        <input
+          type="date"
+          className="rounded-2xl border border-input-border bg-input-bg px-3 py-2 text-sm text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+          value={toDateKey(day)}
+          onChange={(e) => {
+            if (e.target.value) {
+              const [y, m, d] = e.target.value.split("-").map(Number);
+              setDay(new Date(y, m - 1, d));
+            }
+          }}
+          aria-label="Escolher data"
+        />
+      </div>
+
       <ErrorText>{query.error ? authErrorMessage(query.error) : null}</ErrorText>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <MetricCard label="No dia" value={stats.total} hint="consultas listadas" />
         <MetricCard
-          label="Em atenção"
-          value={metrics.attention}
-          hint="pacientes nos últimos 7 dias"
+          label="Feitas"
+          value={stats.done}
+          hint="concluídas"
+          tone={stats.done > 0 ? "success" : "default"}
+        />
+        <MetricCard label="Faltam" value={stats.remaining} hint="ainda na agenda" />
+        <MetricCard
+          label="Atrasaram"
+          value={stats.late}
+          hint="já passaram do início"
+          tone={stats.late > 0 ? "danger" : "default"}
         />
         <MetricCard
-          label="Crises registradas"
-          value={metrics.crises}
-          hint={metrics.crises === 1 ? "1 paciente afetado" : `${metrics.crises} pacientes afetados`}
-          tone={metrics.crises > 0 ? "danger" : "default"}
-        />
-        <MetricCard
-          label="Medicações atrasadas ou puladas"
-          value={metrics.meds}
-          hint={metrics.meds === 0 ? "adesão sem alertas" : "registros nos últimos 7 dias"}
-        />
-        <MetricCard
-          label="Convites pendentes"
-          value={metrics.pending}
-          hint="aguardando cuidador"
+          label="Faltaram"
+          value={stats.missed}
+          hint="passaram do horário sem concluir"
+          tone={stats.missed > 0 ? "danger" : "default"}
         />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
         <SectionCard
-          title="Requer sua atenção"
-          description="Priorize atrasos, crises e vínculos pendentes."
+          title="Agenda do dia"
+          description="Abra a consulta, inicie o atendimento ou ajuste o horário."
         >
           {query.isLoading ? (
-            <p className="text-sm text-muted">Carregando inbox…</p>
+            <p className="text-sm text-muted">Carregando agenda…</p>
           ) : items.length === 0 ? (
-            <EmptyState>Nenhum alerta no momento. O caselo está em dia.</EmptyState>
+            <EmptyState>
+              Nenhuma consulta neste dia. Escolha outro dia ou agende a partir do paciente.
+            </EmptyState>
           ) : (
             <ul className="space-y-3">
-              {items.map((item) => (
-                <AttentionRow key={item.patientId} item={item} />
+              {items.map((c) => (
+                <AgendaRow key={c.id} consultation={c} now={now} />
               ))}
             </ul>
           )}
@@ -168,21 +269,16 @@ export default function AttentionHomePage() {
             <QuickAction
               href="/patients"
               icon={<ClipboardPlus size={18} />}
-              label="Prescrever medicamento"
+              label="Ir aos pacientes"
             />
             <QuickAction
               href="/patients/new"
               icon={<UserPlus size={18} />}
               label="Cadastrar paciente"
             />
-            <QuickAction
-              href="/patients"
-              icon={<MailPlus size={18} />}
-              label="Convidar cuidador por e-mail"
-            />
           </div>
           <p className="mt-4 text-xs leading-relaxed text-muted">
-            Convites usam o e-mail do cuidador. Se já existir conta, o vínculo é imediato.
+            Para agendar, abra o paciente e use o calendário de densidade na tela de consultas.
           </p>
         </SectionCard>
       </div>
@@ -190,48 +286,77 @@ export default function AttentionHomePage() {
   );
 }
 
-function AttentionRow({ item }: { item: AttentionItem }) {
-  const pending =
-    item.reasons.includes("PENDING_CAREGIVER") || item.profileStatus === "PENDING_CAREGIVER";
+function AgendaRow({ consultation: c, now }: { consultation: Consultation; now: Date }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const start = plannedStart(c);
+  const end = plannedEnd(c);
+  const tone = rowTone(c, now);
+  const patientId = c.patientId;
+
+  const startMut = useMutation({
+    mutationFn: () => startConsultation(patientId, c.id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["my-consultations"] });
+      router.push(`/patients/${patientId}/consultations/${c.id}`);
+    },
+  });
 
   return (
     <li className="rounded-2xl border border-line bg-soft/40 p-4 transition hover:border-primary/40">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
-          <Avatar name={item.fullName} />
+          <Avatar name={c.patientName || "Paciente"} />
           <div className="min-w-0">
-            <Link
-              href={`/patients/${item.patientId}`}
-              className="font-semibold text-text-strong hover:text-primary"
-            >
-              {item.fullName}
-            </Link>
-            <p className="font-mono text-xs text-muted">{item.code}</p>
-            <p className="mt-1 text-xs text-muted">
-              Atrasos {item.lateDiaryCount} · Crises {item.crisisCount7d} · Meds puladas{" "}
-              {item.skippedMeds7d}
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/patients/${patientId}/consultations/${c.id}`}
+                className="font-semibold text-text-strong hover:text-primary"
+              >
+                {c.patientName || "Paciente"}
+              </Link>
+              <Badge variant={statusVariant(c.status)}>{statusLabel(c.status)}</Badge>
+              {tone === "late" ? <Badge variant="late">Atrasada</Badge> : null}
+              {tone === "missed" ? <Badge variant="crisis">Faltou</Badge> : null}
+            </div>
+            {c.patientCode ? (
+              <p className="font-mono text-xs text-muted">{c.patientCode}</p>
+            ) : null}
+            <p className="mt-1 text-sm text-muted">
+              {start && end
+                ? `${formatTime(start)} – ${formatTime(end)}`
+                : "Sem horário"}
+              {c.title?.trim() ? ` · ${c.title.trim()}` : ""}
             </p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {item.reasons.map((reason) => (
-                <Badge key={reason} variant={reasonBadgeVariant(reason)}>
-                  {REASON_LABEL[reason] ?? reason}
-                </Badge>
-              ))}
+            <div className="mt-3">
+              <ManageConsultationActions
+                consultation={c}
+                patientId={patientId}
+                compact
+              />
             </div>
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2 sm:justify-end">
-          {pending ? (
-            <Link href={`/patients/${item.patientId}#convite`}>
-              <Button type="button" variant="secondary">
-                Reenviar convite
-              </Button>
+          <Link href={`/patients/${patientId}/consultations/${c.id}`}>
+            <Button type="button" variant="secondary">
+              Abrir
+            </Button>
+          </Link>
+          {c.status === "SCHEDULED" ? (
+            <Button
+              type="button"
+              onClick={() => startMut.mutate()}
+              disabled={startMut.isPending}
+            >
+              Iniciar
+            </Button>
+          ) : null}
+          {c.status === "IN_PROGRESS" ? (
+            <Link href={`/patients/${patientId}/consultations/${c.id}`}>
+              <Button type="button">Continuar</Button>
             </Link>
-          ) : (
-            <Link href={`/patients/${item.patientId}/history`}>
-              <Button type="button">Ver histórico</Button>
-            </Link>
-          )}
+          ) : null}
         </div>
       </div>
     </li>

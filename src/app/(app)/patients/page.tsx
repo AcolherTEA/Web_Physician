@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
+import { PatientEntryModal } from "@/components/patient-entry-modal";
 import {
   Avatar,
   Button,
@@ -17,6 +18,7 @@ import {
 import { authErrorMessage } from "@/lib/api/client";
 import { listPatients } from "@/lib/api/patients";
 import { useAuthStore } from "@/stores/auth-store";
+import type { PatientEntryTarget } from "@/components/patient-entry-modal";
 
 function PatientsContent() {
   const session = useAuthStore((s) => s.session);
@@ -27,6 +29,7 @@ function PatientsContent() {
   const [q, setQ] = useState(urlQ);
   const [submitted, setSubmitted] = useState(urlQ);
   const skipUrlSync = useRef(false);
+  const [selected, setSelected] = useState<PatientEntryTarget | null>(null);
 
   useEffect(() => {
     if (skipUrlSync.current) {
@@ -82,7 +85,7 @@ function PatientsContent() {
       <PageHeader
         title="Pacientes"
         display
-        subtitle="A lista filtra enquanto você digita."
+        subtitle="Toque em um paciente para abrir consultas ou o perfil."
         actions={
           <Link href="/patients/new">
             <Button type="button">Novo paciente</Button>
@@ -119,9 +122,10 @@ function PatientsContent() {
         <ul className={`space-y-3 transition ${query.isFetching ? "opacity-70" : ""}`}>
           {rows.map((p) => (
             <li key={p.id}>
-              <Link
-                href={`/patients/${p.id}`}
-                className="flex items-center gap-3 rounded-2xl border border-line bg-card p-4 shadow-[var(--shadow-card)] transition hover:border-primary/40"
+              <button
+                type="button"
+                onClick={() => setSelected(p)}
+                className="flex w-full items-center gap-3 rounded-2xl border border-line bg-card p-4 text-left shadow-[var(--shadow-card)] transition hover:border-primary/40"
               >
                 <Avatar name={p.fullName} />
                 <div className="min-w-0 flex-1">
@@ -131,11 +135,17 @@ function PatientsContent() {
                   </p>
                 </div>
                 <StatusBadge status={p.profileStatus} />
-              </Link>
+              </button>
             </li>
           ))}
         </ul>
       )}
+
+      <PatientEntryModal
+        patient={selected}
+        open={!!selected}
+        onClose={() => setSelected(null)}
+      />
     </div>
   );
 }

@@ -2,20 +2,22 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Baby, LayoutDashboard, LogOut, Menu, Stethoscope, Users, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Baby, CalendarDays, LogOut, Menu, Stethoscope, Users, X } from "lucide-react";
+import { Suspense, useEffect, useState } from "react";
 
 import { logout } from "@/lib/api/auth";
+import { useEmbedMode } from "@/lib/embed";
 import { useAuthStore } from "@/stores/auth-store";
 
 const NAV = [
-  { href: "/home", label: "Atenção", icon: LayoutDashboard },
+  { href: "/home", label: "Agenda", icon: CalendarDays },
   { href: "/patients", label: "Pacientes", icon: Baby },
   { href: "/caregivers", label: "Cuidadores", icon: Users },
 ];
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+function AppShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const embed = useEmbedMode();
   const router = useRouter();
   const session = useAuthStore((s) => s.session);
   const hydrated = useAuthStore((s) => s.hydrated);
@@ -34,6 +36,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
   if (!session) return null;
+
+  if (embed) {
+    return <div className="min-h-screen bg-shell p-3 sm:p-4">{children}</div>;
+  }
 
   async function onLogout() {
     await logout();
@@ -140,5 +146,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
     </div>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-shell text-sm text-muted">
+          Carregando…
+        </div>
+      }
+    >
+      <AppShellInner>{children}</AppShellInner>
+    </Suspense>
   );
 }

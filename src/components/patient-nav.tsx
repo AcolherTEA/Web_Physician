@@ -3,8 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { withEmbed } from "@/lib/embed";
+
 const SECTIONS = [
-  { href: "", label: "Visão geral", match: (base: string, path: string) => path === base },
+  {
+    href: "",
+    label: "Visão geral",
+    match: (base: string, path: string) => path === base || path === `${base}/`,
+  },
   {
     href: "/care",
     label: "Cuidado",
@@ -24,16 +30,20 @@ const SECTIONS = [
       path.startsWith(`${base}/outcomes`),
   },
   {
-    href: "/record",
+    href: "/history",
     label: "Registro",
     match: (base: string, path: string) =>
-      path.startsWith(`${base}/record`) ||
-      path.startsWith(`${base}/history`) ||
-      path.startsWith(`${base}/audit`),
+      path.startsWith(`${base}/record`) || path.startsWith(`${base}/history`),
   },
 ] as const;
 
-export function PatientNav({ patientId }: { patientId: string }) {
+export function PatientNav({
+  patientId,
+  embed = false,
+}: {
+  patientId: string;
+  embed?: boolean;
+}) {
   const pathname = usePathname();
   const base = `/patients/${patientId}`;
 
@@ -44,11 +54,11 @@ export function PatientNav({ patientId }: { patientId: string }) {
     >
       <div role="tablist" className="grid grid-cols-2 gap-1 sm:grid-cols-4">
         {SECTIONS.map((tab) => {
-          const href = `${base}${tab.href}`;
+          const href = withEmbed(`${base}${tab.href}`, embed);
           const active = tab.match(base, pathname);
           return (
             <Link
-              key={href}
+              key={tab.href || "overview"}
               href={href}
               role="tab"
               aria-selected={active}

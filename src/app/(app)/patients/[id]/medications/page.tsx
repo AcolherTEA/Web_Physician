@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useState } from "react";
 import { useParams } from "next/navigation";
 
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button, EmptyState, ErrorText, Field, PageHeader } from "@/components/ui";
 import {
   deleteMedication,
@@ -28,6 +29,7 @@ export default function MedicationsPage() {
   const [doseUnit, setDoseUnit] = useState("MG");
   const [notes, setNotes] = useState("");
   const [times, setTimes] = useState("08:00,20:00");
+  const [deleteTarget, setDeleteTarget] = useState<Medication | null>(null);
 
   const meds = useQuery({
     queryKey: ["medications", patientId],
@@ -66,7 +68,10 @@ export default function MedicationsPage() {
 
   const remove = useMutation({
     mutationFn: (id: string) => deleteMedication(patientId, id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["medications", patientId] }),
+    onSuccess: async () => {
+      setDeleteTarget(null);
+      await queryClient.invalidateQueries({ queryKey: ["medications", patientId] });
+    },
     onError: (err) => setError(authErrorMessage(err)),
   });
 
@@ -137,16 +142,28 @@ export default function MedicationsPage() {
       ) : (
         <div className="mb-8 space-y-3">
           {meds.data.map((m) => (
-            <MedicationCard
-              key={m.id}
-              med={m}
-              onDelete={() => {
-                if (window.confirm(`Remover ${m.name}?`)) remove.mutate(m.id);
-              }}
-            />
+            <MedicationCard key={m.id} med={m} onDelete={() => setDeleteTarget(m)} />
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Remover medicação?"
+        description={
+          deleteTarget
+            ? `“${deleteTarget.name}” será removida do plano do paciente.`
+            : undefined
+        }
+        confirmLabel="Remover"
+        cancelLabel="Manter"
+        danger
+        busy={remove.isPending}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (deleteTarget) remove.mutate(deleteTarget.id);
+        }}
+      />
 
       <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-muted">
         Administrações recentes

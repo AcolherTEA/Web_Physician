@@ -29,7 +29,11 @@ export default function CaregiversPage() {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    setSubmitted(q.trim());
+    const trimmed = q.trim();
+    const digits = trimmed.replace(/\D/g, "");
+    setSubmitted(
+      digits.length === 11 && /^[\d.\-\s]+$/.test(trimmed) ? digits : trimmed,
+    );
   }
 
   return (
@@ -41,7 +45,7 @@ export default function CaregiversPage() {
       />
       <form className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center" onSubmit={onSubmit}>
         <SearchField
-          placeholder="E-mail, CPF ou nome"
+          placeholder="Nome, e-mail ou CPF (com ou sem pontuação)"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           aria-label="Buscar cuidadores"

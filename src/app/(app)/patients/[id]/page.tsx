@@ -77,6 +77,20 @@ export default function PatientDetailPage() {
 
   return (
     <div className="space-y-6">
+      <SectionCard
+        title="Consultas"
+        description="Histórico clínico, agendamento e atendimento."
+        actions={
+          <Link href={`/patients/${patientId}/consultations`}>
+            <Button type="button">Abrir consultas</Button>
+          </Link>
+        }
+      >
+        <p className="text-sm text-muted">
+          Ao abrir o paciente pela lista, você entra direto nesta área de consultas.
+        </p>
+      </SectionCard>
+
       <SectionCard title="Resumo">
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           <div>

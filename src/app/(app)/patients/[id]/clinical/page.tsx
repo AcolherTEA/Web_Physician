@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 
@@ -93,17 +92,7 @@ export default function PatientClinicalPage() {
 
   return (
     <div>
-      <PageHeader
-        title="Perfil clínico"
-        subtitle="Diagnóstico e nível de suporte."
-        actions={
-          <Link href={`/patients/${patientId}`}>
-            <Button type="button" variant="secondary">
-              Voltar à ficha
-            </Button>
-          </Link>
-        }
-      />
+      <PageHeader title="Perfil clínico" subtitle="Diagnóstico e nível de suporte." />
       <form className="space-y-4 rounded-2xl border border-line bg-card shadow-[var(--shadow-card)] p-5" onSubmit={onSubmit}>
         <label className="flex items-center gap-2 text-sm font-medium text-text-strong">
           <input

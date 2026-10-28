@@ -1,14 +1,37 @@
 "use client";
 
-import { Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeft, Search, SlidersHorizontal, Upload, X } from "lucide-react";
+import Link from "next/link";
 import {
   useEffect,
   useId,
+  useRef,
   useState,
   type ButtonHTMLAttributes,
+  type DragEvent,
   type InputHTMLAttributes,
   type ReactNode,
 } from "react";
+
+export function BackLink({
+  href,
+  children = "Voltar",
+  className = "",
+}: {
+  href: string;
+  children?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className={`inline-flex items-center gap-1.5 text-sm font-semibold text-primary transition hover:text-primary-dark ${className}`}
+    >
+      <ArrowLeft size={16} aria-hidden />
+      {children}
+    </Link>
+  );
+}
 
 export function Button({
   children,
@@ -517,5 +540,88 @@ export function EmptyState({ children }: { children: ReactNode }) {
     <p className="rounded-2xl border border-dashed border-line bg-soft/60 px-4 py-10 text-center text-sm text-muted">
       {children}
     </p>
+  );
+}
+
+export function FileDropzone({
+  accept,
+  disabled,
+  pending,
+  hint = "PDF, imagem ou documento",
+  onFile,
+}: {
+  accept?: string;
+  disabled?: boolean;
+  pending?: boolean;
+  hint?: string;
+  onFile: (file: File) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+
+  function pick(file?: File | null) {
+    if (!file || disabled || pending) return;
+    onFile(file);
+  }
+
+  function onDragOver(e: DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!disabled && !pending) setDragging(true);
+  }
+
+  function onDragLeave(e: DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragging(false);
+  }
+
+  function onDrop(e: DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragging(false);
+    pick(e.dataTransfer.files?.[0]);
+  }
+
+  return (
+    <button
+      type="button"
+      disabled={disabled || pending}
+      onClick={() => inputRef.current?.click()}
+      onDragOver={onDragOver}
+      onDragEnter={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      className={`flex w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed px-4 py-4 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-55 ${
+        dragging
+          ? "border-primary bg-primary-soft"
+          : "border-input-border bg-soft/40 hover:border-primary/50 hover:bg-primary-soft/60"
+      }`}
+    >
+      <span
+        className={`flex h-10 w-10 items-center justify-center rounded-xl ${
+          dragging ? "bg-primary text-on-primary" : "bg-primary-soft text-primary"
+        }`}
+      >
+        <Upload size={18} aria-hidden />
+      </span>
+      <span className="max-w-md">
+        <span className="block text-sm font-semibold text-text-strong">
+          {pending ? "Enviando arquivo…" : "Arraste um arquivo ou clique para escolher"}
+        </span>
+        <span className="mt-0.5 block text-xs text-muted">{hint}</span>
+      </span>
+      <input
+        ref={inputRef}
+        type="file"
+        className="hidden"
+        accept={accept}
+        disabled={disabled || pending}
+        onChange={(e) => {
+          pick(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+    </button>
   );
 }
