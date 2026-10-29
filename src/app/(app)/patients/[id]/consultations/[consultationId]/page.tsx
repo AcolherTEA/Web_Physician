@@ -281,6 +281,19 @@ export default function ConsultationDetailPage() {
             ) : null}
             {c.physicianName ? <span>· {c.physicianName}</span> : null}
           </div>
+          {c.careSite ? (
+            <p className="text-sm text-muted">
+              Local:{" "}
+              {[
+                c.careSite.organizationName,
+                c.careSite.name,
+                c.careSite.addressLine,
+                [c.careSite.city, c.careSite.state].filter(Boolean).join("/"),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          ) : null}
           <ManageConsultationActions consultation={c} patientId={patientId} />
         </div>
       ) : null}

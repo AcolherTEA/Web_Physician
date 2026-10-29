@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Baby, CalendarDays, LogOut, Menu, Stethoscope, Users, X } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 
+import { WorkplaceContextBar } from "@/components/workplace-context";
 import { logout } from "@/lib/api/auth";
 import { useEmbedMode } from "@/lib/embed";
 import { useAuthStore } from "@/stores/auth-store";
@@ -38,7 +39,12 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   if (!session) return null;
 
   if (embed) {
-    return <div className="min-h-screen bg-shell p-3 sm:p-4">{children}</div>;
+    return (
+      <div className="min-h-screen bg-shell p-3 sm:p-4">
+        <WorkplaceContextBar />
+        {children}
+      </div>
+    );
   }
 
   async function onLogout() {
@@ -142,6 +148,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
           <p className="text-sm font-semibold text-text-strong">Acolher TEA</p>
         </div>
         <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 md:p-8">
+          <WorkplaceContextBar />
           {children}
         </main>
       </div>

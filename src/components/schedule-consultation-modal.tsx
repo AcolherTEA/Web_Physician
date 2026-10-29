@@ -48,6 +48,9 @@ import {
   updateConsultation,
   type Consultation,
 } from "@/lib/api/consultations";
+import { getMyWorkplace } from "@/lib/api/workplace";
+import { useAuthStore } from "@/stores/auth-store";
+import { useWorkplaceStore } from "@/stores/workplace-store";
 
 type Mode =
   | { kind: "create"; patientId: string; title?: string }
@@ -66,6 +69,9 @@ const SNAP_MINUTES = 5;
 
 export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props) {
   const queryClient = useQueryClient();
+  const session = useAuthStore((s) => s.session);
+  const organizationId = useWorkplaceStore((s) => s.organizationId);
+  const defaultCareSiteId = useWorkplaceStore((s) => s.careSiteId);
   const [viewMonth, setViewMonth] = useState(() => startOfLocalDay(new Date()));
   const [selectedKey, setSelectedKey] = useState(() => toDateKey(new Date()));
   const [hoverKey, setHoverKey] = useState<string | null>(null);
@@ -73,6 +79,7 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
   const [endLocal, setEndLocal] = useState("");
   const [durationMin, setDurationMin] = useState(SUGGESTED_DURATION_MINUTES);
   const [title, setTitle] = useState("");
+  const [selectedCareSiteId, setSelectedCareSiteId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [placeHint, setPlaceHint] = useState<string | null>(null);
 
@@ -83,6 +90,34 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
     const to = addDays(last, 8);
     return { from: from.toISOString(), to: to.toISOString() };
   }, [viewMonth]);
+
+  const workplace = useQuery({
+    queryKey: ["my-workplace"],
+    queryFn: getMyWorkplace,
+    enabled: open && !!session,
+    staleTime: 60_000,
+  });
+
+  const sitesForOrg = useMemo(() => {
+    const orgs = workplace.data?.organizations ?? [];
+    const org = orgs.find((o) => o.id === organizationId) ?? orgs[0];
+    const sites = (org?.sites ?? []).filter((s) => s.active);
+    if (!defaultCareSiteId) return sites;
+    return [...sites].sort((a, b) => {
+      if (a.id === defaultCareSiteId) return -1;
+      if (b.id === defaultCareSiteId) return 1;
+      return a.name.localeCompare(b.name, "pt-BR");
+    });
+  }, [workplace.data, organizationId, defaultCareSiteId]);
+
+  const orgName = useMemo(() => {
+    const orgs = workplace.data?.organizations ?? [];
+    return (
+      orgs.find((o) => o.id === organizationId)?.name ??
+      orgs[0]?.name ??
+      "Organização"
+    );
+  }, [workplace.data, organizationId]);
 
   const agenda = useQuery({
     queryKey: ["my-consultations", range.from, range.to],
@@ -158,32 +193,91 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
     [items, excludeId, applyTimes],
   );
 
+  const modeKind = mode?.kind ?? null;
+  const modePatientId = mode?.kind === "create" || mode?.kind === "reschedule" ? mode.patientId : null;
+  const modeConsultationId = mode?.kind === "reschedule" ? mode.consultation.id : null;
+  const modeConsultationCareSiteId =
+    mode?.kind === "reschedule" ? mode.consultation.careSiteId ?? null : null;
+  const modeConsultationScheduledAt =
+    mode?.kind === "reschedule" ? mode.consultation.scheduledAt ?? null : null;
+  const modeConsultationScheduledEndAt =
+    mode?.kind === "reschedule" ? mode.consultation.scheduledEndAt ?? null : null;
+  const modeConsultationTitle =
+    mode?.kind === "reschedule"
+      ? mode.consultation.title ?? ""
+      : mode?.kind === "create"
+        ? mode.title ?? ""
+        : "";
+  const wasOpenRef = useRef(false);
+  const unitTouchedRef = useRef(false);
+
+  // Initialize form once when the modal opens (not on every parent re-render)
   useEffect(() => {
-    if (!open || !mode) return;
+    if (!open || !modeKind) {
+      wasOpenRef.current = false;
+      unitTouchedRef.current = false;
+      return;
+    }
+    const justOpened = !wasOpenRef.current;
+    wasOpenRef.current = true;
+    if (!justOpened) return;
+
     setError(null);
     setPlaceHint(null);
-    if (mode.kind === "reschedule" && mode.consultation.scheduledAt) {
-      const base = new Date(mode.consultation.scheduledAt);
-      const end = mode.consultation.scheduledEndAt
-        ? new Date(mode.consultation.scheduledEndAt)
+    unitTouchedRef.current = false;
+
+    // Always take the unit currently selected on the workplace bar
+    const workplaceDefault = useWorkplaceStore.getState().careSiteId;
+
+    if (modeKind === "reschedule" && modeConsultationScheduledAt) {
+      const base = new Date(modeConsultationScheduledAt);
+      const end = modeConsultationScheduledEndAt
+        ? new Date(modeConsultationScheduledEndAt)
         : new Date(base.getTime() + SUGGESTED_DURATION_MINUTES * 60_000);
       setViewMonth(startOfLocalDay(new Date(base.getFullYear(), base.getMonth(), 1)));
       setSelectedKey(toDateKey(base));
       setStartLocal(toLocalInputValue(base));
       setEndLocal(toLocalInputValue(end));
       setDurationMin(Math.max(5, durationMinutes(base, end)));
-      setTitle(mode.consultation.title?.trim() || "");
+      setTitle(modeConsultationTitle.trim());
+      setSelectedCareSiteId(modeConsultationCareSiteId || workplaceDefault || "");
     } else {
       const today = startOfLocalDay(new Date());
       setViewMonth(startOfLocalDay(new Date(today.getFullYear(), today.getMonth(), 1)));
-      setTitle(mode.kind === "create" ? mode.title ?? "" : "");
+      setTitle(modeConsultationTitle);
       setDurationMin(SUGGESTED_DURATION_MINUTES);
-      // Placement runs after agenda loads via effect below
       setSelectedKey(toDateKey(today));
       setStartLocal("");
       setEndLocal("");
+      setSelectedCareSiteId(workplaceDefault || "");
     }
-  }, [open, mode]);
+  }, [
+    open,
+    modeKind,
+    modePatientId,
+    modeConsultationId,
+    modeConsultationCareSiteId,
+    modeConsultationScheduledAt,
+    modeConsultationScheduledEndAt,
+    modeConsultationTitle,
+  ]);
+
+  // Sync from workplace bar until the user picks another unit in this modal
+  useEffect(() => {
+    if (!open || sitesForOrg.length === 0) return;
+    const defaultId = defaultCareSiteId;
+    const defaultValid = !!defaultId && sitesForOrg.some((s) => s.id === defaultId);
+    const selectedValid = sitesForOrg.some((s) => s.id === selectedCareSiteId);
+
+    if (!unitTouchedRef.current && defaultValid && selectedCareSiteId !== defaultId) {
+      setSelectedCareSiteId(defaultId!);
+      return;
+    }
+    if (!selectedValid) {
+      setSelectedCareSiteId(defaultValid ? defaultId! : sitesForOrg[0].id);
+      unitTouchedRef.current = false;
+    }
+  }, [open, sitesForOrg, defaultCareSiteId, selectedCareSiteId]);
 
   // Auto-place on open for create once agenda is ready
   useEffect(() => {
@@ -206,9 +300,14 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
       if (end.getTime() <= start.getTime()) {
         throw new Error("O término deve ser depois do início.");
       }
+      const siteId = selectedCareSiteId || defaultCareSiteId;
+      if (!siteId) {
+        throw new Error("Selecione a unidade de atendimento desta consulta.");
+      }
       const body = {
         scheduledAt: start.toISOString(),
         scheduledEndAt: end.toISOString(),
+        careSiteId: siteId,
         title: title.trim() || undefined,
       };
       if (mode.kind === "create") {
@@ -513,16 +612,41 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
                 </Button>
               </div>
 
-              {mode.kind === "create" ? (
-                <div className="mt-3">
+              <div className="mt-3 space-y-3">
+                <label className="block space-y-1.5">
+                  <span className="text-sm font-medium text-text-strong">
+                    Unidade · {orgName}
+                  </span>
+                  <select
+                    className="w-full rounded-2xl border border-input-border bg-input-bg px-3 py-2.5 text-sm text-text outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    value={selectedCareSiteId}
+                    onChange={(e) => {
+                      unitTouchedRef.current = true;
+                      setSelectedCareSiteId(e.target.value);
+                    }}
+                    disabled={sitesForOrg.length === 0 || workplace.isLoading}
+                  >
+                    {sitesForOrg.length === 0 ? (
+                      <option value="">Nenhuma unidade nesta organização</option>
+                    ) : (
+                      sitesForOrg.map((site) => (
+                        <option key={site.id} value={site.id}>
+                          {site.name}
+                          {site.city ? ` · ${site.city}` : ""}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </label>
+                {mode.kind === "create" ? (
                   <Field
                     label="Título (opcional)"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="Retorno, avaliação…"
                   />
-                </div>
-              ) : null}
+                ) : null}
+              </div>
 
               {placeHint ? (
                 <p className="mt-3 text-xs text-muted">{placeHint}</p>

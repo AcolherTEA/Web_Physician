@@ -328,6 +328,11 @@ function AgendaRow({ consultation: c, now }: { consultation: Consultation; now: 
                 : "Sem horário"}
               {c.title?.trim() ? ` · ${c.title.trim()}` : ""}
             </p>
+            {c.careSite ? (
+              <p className="mt-0.5 text-xs text-muted">
+                {[c.careSite.organizationName, c.careSite.name].filter(Boolean).join(" · ")}
+              </p>
+            ) : null}
             <div className="mt-3">
               <ManageConsultationActions
                 consultation={c}

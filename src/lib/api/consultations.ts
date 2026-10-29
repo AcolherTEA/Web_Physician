@@ -3,6 +3,17 @@ import type { Medication } from "./clinical";
 
 export type ConsultationStatus = "SCHEDULED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
 
+export type ConsultationCareSite = {
+  id: string;
+  organizationId: string;
+  organizationName?: string | null;
+  name: string;
+  addressLine?: string | null;
+  city?: string | null;
+  state?: string | null;
+  phone?: string | null;
+};
+
 export type Consultation = {
   id: string;
   patientId: string;
@@ -10,6 +21,8 @@ export type Consultation = {
   patientCode?: string | null;
   physicianUserId: string;
   physicianName?: string | null;
+  careSiteId?: string | null;
+  careSite?: ConsultationCareSite | null;
   status: ConsultationStatus;
   title?: string | null;
   scheduledAt?: string | null;
@@ -28,6 +41,7 @@ export type CreateConsultationBody = {
   startNow?: boolean;
   scheduledAt?: string;
   scheduledEndAt?: string;
+  careSiteId: string;
   title?: string;
   anamnesis?: string;
   recommendations?: string;
@@ -37,6 +51,7 @@ export type CreateConsultationBody = {
 export type UpdateConsultationBody = {
   scheduledAt?: string;
   scheduledEndAt?: string;
+  careSiteId?: string;
   title?: string;
   anamnesis?: string;
   recommendations?: string;

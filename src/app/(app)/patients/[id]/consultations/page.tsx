@@ -17,7 +17,9 @@ import {
   type Consultation,
   type ConsultationStatus,
 } from "@/lib/api/consultations";
+import { formatCareSiteAddress } from "@/lib/api/workplace";
 import { useAuthStore } from "@/stores/auth-store";
+import { useWorkplaceStore } from "@/stores/workplace-store";
 
 function statusVariant(status: ConsultationStatus): "pending" | "success" | "muted" | "crisis" | "default" {
   switch (status) {
@@ -66,6 +68,7 @@ export default function ConsultationsPage() {
   const patientId = params.id;
   const router = useRouter();
   const session = useAuthStore((s) => s.session);
+  const careSiteId = useWorkplaceStore((s) => s.careSiteId);
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -77,7 +80,7 @@ export default function ConsultationsPage() {
   });
 
   const create = useMutation({
-    mutationFn: (body: { startNow?: boolean; title?: string }) =>
+    mutationFn: (body: { startNow?: boolean; title?: string; careSiteId: string }) =>
       createConsultation(patientId, body),
     onSuccess: async (c) => {
       setError(null);
@@ -112,12 +115,19 @@ export default function ConsultationsPage() {
             </Button>
             <Button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                if (!careSiteId) {
+                  setError(
+                    "Selecione a unidade de atendimento no topo da tela antes de iniciar.",
+                  );
+                  return;
+                }
                 create.mutate({
                   startNow: true,
                   title: "Consulta sem agendamento",
-                })
-              }
+                  careSiteId,
+                });
+              }}
               disabled={create.isPending}
             >
               Iniciar agora
@@ -205,6 +215,9 @@ function ConsultationRow({
               : `Agendada: ${formatWhen(c.scheduledAt)}`}
             {c.physicianName ? ` · ${c.physicianName}` : ""}
           </p>
+          {c.careSite ? (
+            <p className="mt-0.5 text-xs text-muted">{formatCareSiteAddress(c.careSite)}</p>
+          ) : null}
           {c.startedAt ? (
             <p className="text-xs text-muted">Início: {formatWhen(c.startedAt)}</p>
           ) : null}
