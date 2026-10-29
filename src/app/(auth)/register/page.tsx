@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { FormEvent, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { FormEvent, Suspense, useEffect, useState } from "react";
 
 import { registerPhysician } from "@/lib/api/auth";
 import { authErrorMessage } from "@/lib/api/client";
@@ -11,9 +11,11 @@ import { useAuthStore } from "@/stores/auth-store";
 
 const UF = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 
-export default function RegisterPage() {
+function RegisterForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const setSession = useAuthStore((s) => s.setSessionFromResponse);
+  const inviteToken = searchParams.get("registrationInviteToken")?.trim() || "";
   const [form, setForm] = useState({
     fullName: "",
     cpf: "",
@@ -27,6 +29,13 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
+  useEffect(() => {
+    const email = searchParams.get("email");
+    if (email) {
+      setForm((prev) => ({ ...prev, email: email.trim().toLowerCase() }));
+    }
+  }, [searchParams]);
+
   function set<K extends keyof typeof form>(key: K, value: string) {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
@@ -36,7 +45,10 @@ export default function RegisterPage() {
     setError(null);
     setPending(true);
     try {
-      const tokens = await registerPhysician(form);
+      const tokens = await registerPhysician({
+        ...form,
+        registrationInviteToken: inviteToken || undefined,
+      });
       setSession(tokens);
       router.replace("/home");
     } catch (err) {
@@ -51,10 +63,22 @@ export default function RegisterPage() {
       <p className="text-xs font-semibold uppercase tracking-wide text-muted">Acolher TEA</p>
       <h1 className="mt-1 font-display text-3xl font-semibold text-text-strong">Cadastro do médico</h1>
       <p className="mt-1 text-sm text-muted">CRM e especialidade são obrigatórios.</p>
+      {inviteToken ? (
+        <p className="mt-2 rounded-xl bg-primary-soft/50 px-3 py-2 text-xs font-medium text-primary">
+          Convite administrativo detectado — use o mesmo e-mail do convite.
+        </p>
+      ) : null}
       <form className="mt-6 space-y-3" onSubmit={(e) => void onSubmit(e)}>
         <Field label="Nome completo" value={form.fullName} onChange={(e) => set("fullName", e.target.value)} required />
         <Field label="CPF" value={form.cpf} onChange={(e) => set("cpf", e.target.value)} required />
-        <Field label="E-mail" type="email" value={form.email} onChange={(e) => set("email", e.target.value)} required />
+        <Field
+          label="E-mail"
+          type="email"
+          value={form.email}
+          onChange={(e) => set("email", e.target.value)}
+          required
+          readOnly={!!inviteToken && !!form.email}
+        />
         <Field label="Telefone" value={form.phone} onChange={(e) => set("phone", e.target.value)} />
         <Field label="Senha" type="password" value={form.password} onChange={(e) => set("password", e.target.value)} required minLength={8} />
         <div className="grid grid-cols-3 gap-3">
@@ -87,5 +111,19 @@ export default function RegisterPage() {
         </Link>
       </p>
     </div>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="rounded-2xl border border-line bg-card p-8 text-sm text-muted">
+          Carregando cadastro…
+        </div>
+      }
+    >
+      <RegisterForm />
+    </Suspense>
   );
 }
