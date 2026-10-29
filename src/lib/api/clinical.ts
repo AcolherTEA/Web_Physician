@@ -247,6 +247,32 @@ export function deleteClinicalNote(patientId: string, noteId: string) {
   });
 }
 
+export type OutcomeCatalogField = {
+  code: string;
+  label: string;
+  fieldType: string;
+  required: boolean;
+  sortOrder: number;
+  likertMin: number | null;
+  likertMax: number | null;
+  likertMinLabel: string | null;
+  likertMaxLabel: string | null;
+};
+
+export type OutcomeCatalogItem = {
+  code: string;
+  name: string;
+  description?: string | null;
+  uiColor?: string | null;
+  defaultCadence?: string | null;
+  questions: Array<{
+    code: string;
+    prompt: string;
+    sortOrder: number;
+    fields: OutcomeCatalogField[];
+  }>;
+};
+
 export function listOutcomeCatalog() {
-  return apiFetch<Array<{ code: string; name: string }>>("/api/v1/outcomes");
+  return apiFetch<OutcomeCatalogItem[]>("/api/v1/outcomes");
 }

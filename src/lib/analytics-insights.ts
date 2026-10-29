@@ -22,6 +22,11 @@ export function fieldSeriesLabel(f: {
   return `${f.outcomeName} · ${f.fieldLabel}`;
 }
 
+/** Rótulo do campo dentro do próprio desfecho (sem repetir o nome do desfecho). */
+export function fieldShortLabel(f: { fieldCode: string; fieldLabel: string }): string {
+  return FOOD_DAY_LABELS[f.fieldCode] ?? f.fieldLabel;
+}
+
 /** Compare first vs second half of the series (or first/last 7 when ≥14 points). */
 export function trendInsight(
   label: string,
