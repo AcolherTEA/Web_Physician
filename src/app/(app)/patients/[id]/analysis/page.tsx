@@ -18,6 +18,7 @@ import {
 } from "recharts";
 
 import { ChartPanel } from "@/components/analytics/ChartPanel";
+import { DistributionPanorama } from "@/components/analytics/DistributionPanorama";
 import {
   Button,
   ChartBox,
@@ -41,6 +42,7 @@ import {
   getInsights,
   listAdministrations,
   listMedications,
+  listOutcomeCatalog,
 } from "@/lib/api/clinical";
 import { authErrorMessage } from "@/lib/api/client";
 import {
@@ -51,15 +53,15 @@ import {
 import { useAuthStore } from "@/stores/auth-store";
 
 type Period = "7" | "30" | "90" | "custom";
-type Tab = "overview" | "insights" | "compare";
+type Tab = "panorama" | "overview" | "insights" | "compare";
 
 function initialTab(raw: string | null): Tab {
-  if (raw === "insights" || raw === "compare") return raw;
-  return "overview";
+  if (raw === "overview" || raw === "insights" || raw === "compare") return raw;
+  return "panorama";
 }
 
 const CHART_COLORS = ["#0B4F56", "#1A9B86", "#B53A3D", "#C9852A", "#6B7C80"];
-const GRID = "#e0ddd3";
+const GRID = "#e3e7ee";
 const AXIS_TICK = { fontSize: 10, fill: "#6B7C80" } as const;
 
 function daysAgoIso(days: number) {
@@ -127,6 +129,13 @@ function AnalysisPageContent() {
     queryKey: ["med-timeline", patientId, from, to],
     queryFn: () => getMedicationTimeline(patientId, from, to),
     enabled: !!session && !!patientId && tab === "compare",
+  });
+
+  const catalogQuery = useQuery({
+    queryKey: ["outcome-catalog"],
+    queryFn: () => listOutcomeCatalog(),
+    enabled: !!session && tab === "panorama",
+    staleTime: 5 * 60_000,
   });
 
   const data = query.data;
@@ -439,7 +448,7 @@ function AnalysisPageContent() {
             Análises
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Séries, indicadores resumidos e comparação — tudo nesta ficha.
+            Panorama, séries, indicadores resumidos e comparação — tudo nesta ficha.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -465,6 +474,7 @@ function AnalysisPageContent() {
         value={tab}
         onChange={setTab}
         options={[
+          { value: "panorama", label: "Panorama" },
           { value: "overview", label: "Geral" },
           { value: "insights", label: "Insights" },
           { value: "compare", label: "Comparar" },
@@ -582,6 +592,8 @@ function AnalysisPageContent() {
               <p className="text-sm text-muted">Carregando séries…</p>
             ) : !data ? (
               <EmptyState>Sem dados de análise.</EmptyState>
+            ) : tab === "panorama" ? (
+              <DistributionPanorama data={data} catalog={catalogQuery.data} />
             ) : tab === "overview" ? (
               <>
                 <ChartPanel
