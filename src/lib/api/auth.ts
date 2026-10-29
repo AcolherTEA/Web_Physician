@@ -1,10 +1,35 @@
 import { apiFetch } from "./client";
-import type { AuthTokensResponse } from "./types";
+import type { AuthTokensResponse, MessageResponse } from "./types";
 
 export function login(email: string, password: string) {
   return apiFetch<AuthTokensResponse>("/api/v1/auth/login", {
     method: "POST",
     body: JSON.stringify({ email: email.trim(), password }),
+  });
+}
+
+export function forgotPassword(email: string) {
+  return apiFetch<MessageResponse>("/api/v1/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email: email.trim().toLowerCase() }),
+  });
+}
+
+export function verifyResetCode(email: string, code: string) {
+  return apiFetch<MessageResponse>("/api/v1/auth/verify-reset-code", {
+    method: "POST",
+    body: JSON.stringify({ email: email.trim().toLowerCase(), code }),
+  });
+}
+
+export function resetPassword(email: string, code: string, newPassword: string) {
+  return apiFetch<MessageResponse>("/api/v1/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({
+      email: email.trim().toLowerCase(),
+      code,
+      newPassword,
+    }),
   });
 }
 

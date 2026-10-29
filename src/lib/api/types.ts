@@ -17,6 +17,10 @@ export type AuthTokensResponse = {
   user: UserSummary;
 };
 
+export type MessageResponse = {
+  message: string;
+};
+
 export type ApiErrorBody = {
   code?: string;
   message?: string;

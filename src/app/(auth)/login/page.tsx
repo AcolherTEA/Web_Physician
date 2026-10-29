@@ -54,6 +54,11 @@ export default function LoginPage() {
           onChange={(e) => setPassword(e.target.value)}
           required
         />
+        <div className="flex justify-end">
+          <Link href="/forgot-password" className="text-sm font-semibold text-primary hover:underline">
+            Esqueci minha senha
+          </Link>
+        </div>
         <ErrorText>{error}</ErrorText>
         <Button type="submit" className="w-full" disabled={pending}>
           {pending ? "Entrando…" : "Entrar"}
