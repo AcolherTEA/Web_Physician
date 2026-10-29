@@ -17,6 +17,7 @@ const SECTIONS = [
     match: (base: string, path: string) =>
       path.startsWith(`${base}/care`) ||
       path.startsWith(`${base}/medications`) ||
+      path.startsWith(`${base}/monitors`) ||
       path.startsWith(`${base}/clinical`) ||
       path.startsWith(`${base}/notes`) ||
       path.startsWith(`${base}/attachments`),

@@ -276,6 +276,12 @@ export function getDiaryBoard(patientId: string, date?: string) {
   return apiFetch<DiaryBoard>(`/api/v1/patients/${patientId}/diary${q ? `?${q}` : ""}`);
 }
 
+export function getDiaryCycle(patientId: string, cycleId: string) {
+  return apiFetch<DiaryOutcomeCard>(
+    `/api/v1/patients/${patientId}/diary/cycles/${encodeURIComponent(cycleId)}`,
+  );
+}
+
 export function listAdhocOutcomes(patientId: string) {
   return apiFetch<AdhocOutcome[]>(`/api/v1/patients/${patientId}/adhoc-outcomes`);
 }
@@ -340,7 +346,11 @@ export type OutcomeCatalogItem = {
   name: string;
   description?: string | null;
   uiColor?: string | null;
+  mandatory?: boolean;
   defaultCadence?: string | null;
+  defaultWeekday?: number | null;
+  defaultDueDay?: number | null;
+  defaultDueTime?: string | null;
   questions: Array<{
     code: string;
     prompt: string;
@@ -349,6 +359,37 @@ export type OutcomeCatalogItem = {
   }>;
 };
 
+export type OutcomeMonitor = {
+  outcomeCode: string;
+  outcomeName?: string | null;
+  cadence: string;
+  weekday?: number | null;
+  dueDayOfMonth?: number | null;
+  dueTime?: string | null;
+  active: boolean;
+  mandatory?: boolean;
+};
+
+export type SaveOutcomeMonitorItem = {
+  outcomeCode: string;
+  cadence: string;
+  weekday?: number | null;
+  dueDayOfMonth?: number | null;
+  dueTime?: string | null;
+  active: boolean;
+};
+
 export function listOutcomeCatalog() {
   return apiFetch<OutcomeCatalogItem[]>("/api/v1/outcomes");
+}
+
+export function listOutcomeMonitors(patientId: string) {
+  return apiFetch<OutcomeMonitor[]>(`/api/v1/patients/${patientId}/outcome-monitors`);
+}
+
+export function saveOutcomeMonitors(patientId: string, monitors: SaveOutcomeMonitorItem[]) {
+  return apiFetch<OutcomeMonitor[]>(`/api/v1/patients/${patientId}/outcome-monitors`, {
+    method: "PUT",
+    body: JSON.stringify({ monitors }),
+  });
 }

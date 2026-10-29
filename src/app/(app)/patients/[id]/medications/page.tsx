@@ -5,7 +5,9 @@ import { FormEvent, useState } from "react";
 import { useParams } from "next/navigation";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Button, EmptyState, ErrorText, Field, PageHeader, SoftSelect } from "@/components/ui";
+import { PageSkeleton, QueryErrorState, Skeleton } from "@/components/skeleton";
+import { useToast } from "@/components/toast";
+import { Button, EmptyState, Field, PageHeader, SoftSelect } from "@/components/ui";
 import {
   deleteMedication,
   listAdministrations,
@@ -13,7 +15,7 @@ import {
   saveMedication,
   type Medication,
 } from "@/lib/api/clinical";
-import { authErrorMessage } from "@/lib/api/client";
+import { friendlyError } from "@/lib/api/client";
 import { useAuthStore } from "@/stores/auth-store";
 
 const DOSE_UNITS = ["ML", "MG", "G", "MCG", "DROP", "CAPSULE", "TABLET", "SACHET", "IU", "PUFF", "OTHER"];
@@ -23,7 +25,7 @@ export default function MedicationsPage() {
   const patientId = params.id;
   const session = useAuthStore((s) => s.session);
   const queryClient = useQueryClient();
-  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
   const [name, setName] = useState("");
   const [dose, setDose] = useState("");
   const [doseUnit, setDoseUnit] = useState("MG");
@@ -60,19 +62,20 @@ export default function MedicationsPage() {
       setName("");
       setDose("");
       setNotes("");
-      setError(null);
+      toast.success("Medicamento adicionado.");
       await queryClient.invalidateQueries({ queryKey: ["medications", patientId] });
     },
-    onError: (err) => setError(authErrorMessage(err)),
+    onError: (err) => toast.error(friendlyError(err)),
   });
 
   const remove = useMutation({
     mutationFn: (id: string) => deleteMedication(patientId, id),
     onSuccess: async () => {
       setDeleteTarget(null);
+      toast.success("Medicamento removido.");
       await queryClient.invalidateQueries({ queryKey: ["medications", patientId] });
     },
-    onError: (err) => setError(authErrorMessage(err)),
+    onError: (err) => toast.error(friendlyError(err)),
   });
 
   function onSubmit(e: FormEvent) {
@@ -82,11 +85,19 @@ export default function MedicationsPage() {
 
   const adherence = summarizeAdherence(admins.data ?? []);
 
+  if (meds.isLoading) return <PageSkeleton variant="list" />;
+  if (meds.error) {
+    return (
+      <QueryErrorState
+        message={friendlyError(meds.error)}
+        onRetry={() => void meds.refetch()}
+      />
+    );
+  }
+
   return (
     <div>
       <PageHeader title="Medicações" subtitle="Prescrição e adesão registrada pelo cuidador." />
-      <ErrorText>{error}</ErrorText>
-      <ErrorText>{meds.error ? authErrorMessage(meds.error) : null}</ErrorText>
 
       <section className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
@@ -132,9 +143,7 @@ export default function MedicationsPage() {
         </Button>
       </form>
 
-      {meds.isLoading ? (
-        <p className="text-sm text-muted">Carregando…</p>
-      ) : !(meds.data?.length) ? (
+      {!(meds.data?.length) ? (
         <EmptyState>Nenhuma medicação prescrita.</EmptyState>
       ) : (
         <div className="mb-8 space-y-3">
@@ -166,7 +175,7 @@ export default function MedicationsPage() {
         Administrações recentes
       </h2>
       {admins.isLoading ? (
-        <p className="text-sm text-muted">Carregando adesão…</p>
+        <Skeleton className="h-32 w-full rounded-2xl" />
       ) : !(admins.data?.length) ? (
         <EmptyState>Nenhuma administração registrada.</EmptyState>
       ) : (

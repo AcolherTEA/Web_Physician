@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Baby, CalendarDays, LogOut, Menu, Stethoscope, Users, X } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
 
+import { PageSkeleton } from "@/components/skeleton";
 import {
   WorkplaceSidebarControls,
   WorkplaceTopBar,
@@ -19,9 +20,14 @@ const NAV = [
   { href: "/caregivers", label: "Cuidadores", icon: Users },
 ];
 
-/** Collapse top workplace only after scrolling past this; expand only when near top (hysteresis). */
+/**
+ * Collapse top workplace after scrolling past COLLAPSE; expand only near top while
+ * scrolling up. Ignore events briefly after a toggle — hiding the top bar grows
+ * <main> and can clamp scrollTop to 0, which used to re-expand and flicker.
+ */
 const SCROLL_COLLAPSE_AT = 80;
 const SCROLL_EXPAND_AT = 12;
+const SCROLL_LOCK_MS = 180;
 
 function AppShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -33,22 +39,57 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [topWorkplaceVisible, setTopWorkplaceVisible] = useState(true);
   const mainRef = useRef<HTMLElement>(null);
+  const lastScrollTop = useRef(0);
+  const ignoreScrollUntil = useRef(0);
+  const topVisibleRef = useRef(true);
 
   useEffect(() => {
     if (hydrated && !session) router.replace("/login");
   }, [hydrated, session, router]);
 
   useEffect(() => {
+    topVisibleRef.current = topWorkplaceVisible;
+  }, [topWorkplaceVisible]);
+
+  useEffect(() => {
     const el = mainRef.current;
     if (!el) return;
-    function onScroll() {
-      const y = mainRef.current?.scrollTop ?? 0;
-      setTopWorkplaceVisible((prev) => {
-        if (prev && y >= SCROLL_COLLAPSE_AT) return false;
-        if (!prev && y <= SCROLL_EXPAND_AT) return true;
-        return prev;
-      });
+
+    function applyVisible(next: boolean) {
+      if (next === topVisibleRef.current) return;
+      topVisibleRef.current = next;
+      ignoreScrollUntil.current = Date.now() + SCROLL_LOCK_MS;
+      setTopWorkplaceVisible(next);
     }
+
+    function onScroll() {
+      const main = mainRef.current;
+      if (!main) return;
+      const y = main.scrollTop;
+      const prevY = lastScrollTop.current;
+      lastScrollTop.current = y;
+
+      if (Date.now() < ignoreScrollUntil.current) return;
+
+      const maxScroll = main.scrollHeight - main.clientHeight;
+      // Too little overflow: keep top bar; sidebar copy stays hidden.
+      if (maxScroll < SCROLL_COLLAPSE_AT) {
+        applyVisible(true);
+        return;
+      }
+
+      const visible = topVisibleRef.current;
+      if (visible && y >= SCROLL_COLLAPSE_AT) {
+        applyVisible(false);
+        return;
+      }
+      // Expand only when user scrolls toward the top (not when layout clamped scrollTop).
+      if (!visible && y <= SCROLL_EXPAND_AT && y < prevY) {
+        applyVisible(true);
+      }
+    }
+
+    lastScrollTop.current = el.scrollTop;
     onScroll();
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => el.removeEventListener("scroll", onScroll);
@@ -56,8 +97,10 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
 
   if (!hydrated) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-shell text-sm text-muted">
-        Carregando…
+      <div className="flex min-h-screen items-center justify-center bg-shell p-6">
+        <div className="w-full max-w-md">
+          <PageSkeleton />
+        </div>
       </div>
     );
   }
@@ -216,8 +259,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-shell text-sm text-muted">
-          Carregando…
+        <div className="flex min-h-screen items-center justify-center bg-shell p-6">
+          <div className="w-full max-w-md">
+            <PageSkeleton />
+          </div>
         </div>
       }
     >

@@ -5,8 +5,14 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { FormEvent, useMemo, useState } from "react";
 
-import { Badge, Button, EmptyState, ErrorText, Field, SectionCard } from "@/components/ui";
-import { authErrorMessage } from "@/lib/api/client";
+import {
+  EditPatientButton,
+  EditPatientModal,
+} from "@/components/edit-patient-modal";
+import { PageSkeleton, QueryErrorState, Skeleton } from "@/components/skeleton";
+import { useToast } from "@/components/toast";
+import { Badge, Button, EmptyState, Field, SectionCard } from "@/components/ui";
+import { friendlyError } from "@/lib/api/client";
 import { listConsultations } from "@/lib/api/consultations";
 import {
   createCaregiverInvite,
@@ -16,12 +22,22 @@ import {
 } from "@/lib/api/patients";
 import { useAuthStore } from "@/stores/auth-store";
 
+const PLACEHOLDERS = new Set(["a definir", "pendente", "a_definir", "00000000000"]);
+
 function sexLabel(sex?: string | null) {
   if (!sex) return "—";
   const s = sex.toUpperCase();
   if (s === "M" || s === "MALE" || s === "MASCULINO") return "Masculino";
   if (s === "F" || s === "FEMALE" || s === "FEMININO") return "Feminino";
+  if (s === "INTERSEX") return "Intersexo";
+  if (s === "NOT_INFORMED" || s === "UNKNOWN") return "Não informado";
   return sex;
+}
+
+function displayOrDash(value?: string | null) {
+  if (!value?.trim()) return "—";
+  if (PLACEHOLDERS.has(value.trim().toLowerCase())) return "—";
+  return value.trim();
 }
 
 export default function PatientDetailPage() {
@@ -29,9 +45,9 @@ export default function PatientDetailPage() {
   const patientId = params.id;
   const session = useAuthStore((s) => s.session);
   const qc = useQueryClient();
+  const toast = useToast();
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteError, setInviteError] = useState<string | null>(null);
-  const [inviteOk, setInviteOk] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
 
   const query = useQuery({
     queryKey: ["patient", patientId],
@@ -60,27 +76,23 @@ export default function PatientDetailPage() {
     mutationFn: () =>
       createCaregiverInvite(patientId, { email: inviteEmail.trim().toLowerCase() }),
     onSuccess: async () => {
-      setInviteOk("Convite enviado ou cuidador vinculado.");
+      toast.success("Convite enviado ou cuidador vinculado.");
       setInviteEmail("");
-      setInviteError(null);
       await Promise.all([
         query.refetch(),
         qc.invalidateQueries({ queryKey: ["patient-invites", patientId] }),
       ]);
     },
-    onError: (err) => {
-      setInviteOk(null);
-      setInviteError(authErrorMessage(err));
-    },
+    onError: (err) => toast.error(friendlyError(err)),
   });
 
   const resendMut = useMutation({
     mutationFn: (inviteId: string) => resendCaregiverInvite(patientId, inviteId),
     onSuccess: async () => {
-      setInviteOk("Convite reenviado.");
+      toast.success("Convite reenviado.");
       await qc.invalidateQueries({ queryKey: ["patient-invites", patientId] });
     },
-    onError: (err) => setInviteError(authErrorMessage(err)),
+    onError: (err) => toast.error(friendlyError(err)),
   });
 
   async function onInvite(e: FormEvent) {
@@ -88,8 +100,15 @@ export default function PatientDetailPage() {
     inviteMut.mutate();
   }
 
-  if (query.isLoading) return <p className="text-sm text-muted">Carregando ficha…</p>;
-  if (query.error) return <ErrorText>{authErrorMessage(query.error)}</ErrorText>;
+  if (query.isLoading) return <PageSkeleton variant="ficha" />;
+  if (query.error) {
+    return (
+      <QueryErrorState
+        message={friendlyError(query.error)}
+        onRetry={() => void query.refetch()}
+      />
+    );
+  }
   const patient = query.data;
   if (!patient) return <EmptyState>Paciente não encontrado.</EmptyState>;
 
@@ -118,8 +137,15 @@ export default function PatientDetailPage() {
       ) : null}
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <SectionCard title="Resumo da ficha">
+        <SectionCard
+          title="Resumo da ficha"
+          actions={<EditPatientButton onClick={() => setEditOpen(true)} />}
+        >
           <dl className="grid gap-4 text-sm sm:grid-cols-2">
+            <div className="space-y-1 sm:col-span-2">
+              <dt className="text-xs font-medium text-muted">Nome</dt>
+              <dd className="font-medium text-text-strong">{patient.fullName}</dd>
+            </div>
             <div className="space-y-1">
               <dt className="text-xs font-medium text-muted">Nascimento</dt>
               <dd className="font-medium text-text-strong">{patient.birthDate}</dd>
@@ -130,7 +156,9 @@ export default function PatientDetailPage() {
             </div>
             <div className="space-y-1">
               <dt className="text-xs font-medium text-muted">Município</dt>
-              <dd className="font-medium text-text-strong">{patient.municipality || "—"}</dd>
+              <dd className="font-medium text-text-strong">
+                {displayOrDash(patient.municipality)}
+              </dd>
             </div>
             <div className="space-y-1">
               <dt className="text-xs font-medium text-muted">Status do perfil</dt>
@@ -144,6 +172,12 @@ export default function PatientDetailPage() {
             </div>
           </dl>
         </SectionCard>
+
+        <EditPatientModal
+          patient={patient}
+          open={editOpen}
+          onClose={() => setEditOpen(false)}
+        />
 
         <SectionCard
           title="Cuidador do paciente"
@@ -168,13 +202,13 @@ export default function PatientDetailPage() {
               {inviteMut.isPending ? "Enviando…" : "Enviar convite"}
             </Button>
           </form>
-          <ErrorText>{inviteError}</ErrorText>
-          {inviteOk ? <p className="mt-2 text-sm text-primary">{inviteOk}</p> : null}
-
           <div className="mt-5">
             <h3 className="text-sm font-semibold text-text-strong">Convites pendentes</h3>
             {invitesQuery.isLoading ? (
-              <p className="mt-2 text-sm text-muted">Carregando convites…</p>
+              <div className="mt-2 space-y-2">
+                <Skeleton className="h-14 w-full rounded-2xl" />
+                <Skeleton className="h-14 w-full rounded-2xl" />
+              </div>
             ) : pendingInvites.length === 0 ? (
               <p className="mt-2 text-sm text-muted">Nenhum convite pendente.</p>
             ) : (

@@ -3,7 +3,8 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { Button, Field } from "@/components/ui";
+import { SoftTimeField } from "@/components/soft-time-field";
+import { Button, Field, SoftSelect } from "@/components/ui";
 import {
   DOSE_UNITS,
   PERIOD_OPTIONS,
@@ -17,9 +18,6 @@ import {
   type ScheduleMode,
 } from "@/lib/medication-schedule";
 import type { SaveMedicationBody } from "@/lib/api/clinical";
-
-const selectClass =
-  "w-full rounded-2xl border border-input-border bg-input-bg px-3 py-2.5 text-sm text-text outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20";
 
 type Props = {
   pending?: boolean;
@@ -144,33 +142,23 @@ export function PrescriptionForm({ pending, onSubmit }: Props) {
           />
           <label className="block space-y-1.5">
             <span className="text-sm font-medium text-text-strong">Unidade</span>
-            <select
-              className={selectClass}
+            <SoftSelect
+              aria-label="Unidade"
               value={draft.doseUnit}
-              onChange={(e) => patch({ doseUnit: e.target.value })}
-            >
-              {DOSE_UNITS.map((u) => (
-                <option key={u.code} value={u.code}>
-                  {u.label}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => patch({ doseUnit: v })}
+              options={DOSE_UNITS.map((u) => ({ value: u.code, label: u.label }))}
+            />
           </label>
         </div>
 
         <label className="block space-y-1.5 sm:col-span-2">
           <span className="text-sm font-medium text-text-strong">Frequência</span>
-          <select
-            className={selectClass}
+          <SoftSelect
+            aria-label="Frequência"
             value={draft.scheduleMode}
-            onChange={(e) => patch({ scheduleMode: e.target.value as ScheduleMode })}
-          >
-            {SCHEDULE_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => patch({ scheduleMode: v as ScheduleMode })}
+            options={SCHEDULE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+          />
           <span className="text-xs text-muted">
             {SCHEDULE_OPTIONS.find((o) => o.value === draft.scheduleMode)?.hint}
           </span>
@@ -186,11 +174,11 @@ export function PrescriptionForm({ pending, onSubmit }: Props) {
               value={String(draft.intervalHours)}
               onChange={(e) => patch({ intervalHours: Number(e.target.value) || 8 })}
             />
-            <Field
-              label="1ª dose (HH:MM)"
-              type="time"
+            <SoftTimeField
+              label="1ª dose"
               value={draft.anchorTime}
-              onChange={(e) => patch({ anchorTime: e.target.value })}
+              onChange={(v) => patch({ anchorTime: v })}
+              stepMinutes={5}
             />
           </>
         ) : null}
@@ -205,11 +193,11 @@ export function PrescriptionForm({ pending, onSubmit }: Props) {
               value={String(draft.timesPerDay)}
               onChange={(e) => patch({ timesPerDay: Number(e.target.value) || 2 })}
             />
-            <Field
-              label="1ª dose (HH:MM)"
-              type="time"
+            <SoftTimeField
+              label="1ª dose"
               value={draft.anchorTime}
-              onChange={(e) => patch({ anchorTime: e.target.value })}
+              onChange={(v) => patch({ anchorTime: v })}
+              stepMinutes={5}
             />
             <div className="sm:col-span-2">
               <Field
@@ -249,11 +237,11 @@ export function PrescriptionForm({ pending, onSubmit }: Props) {
 
         {draft.scheduleMode === "FIXED_TIMES" ? (
           <>
-            <Field
+            <SoftTimeField
               label="1º horário"
-              type="time"
               value={draft.anchorTime}
-              onChange={(e) => patch({ anchorTime: e.target.value })}
+              onChange={(v) => patch({ anchorTime: v })}
+              stepMinutes={5}
             />
             <Field
               label="Demais horários (vírgula)"

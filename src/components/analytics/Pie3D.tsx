@@ -128,6 +128,7 @@ export function Pie3D({
   ariaLabel,
   showLabels = true,
   layout = "stacked",
+  onSliceSelect,
 }: {
   slices: DistributionSlice[];
   ariaLabel: string;
@@ -135,6 +136,8 @@ export function Pie3D({
   showLabels?: boolean;
   /** "side": legenda ao lado da pizza quando o card tem largura (container query). */
   layout?: "stacked" | "side";
+  /** Clique na fatia ou na legenda (ex.: abrir detalhe inline). */
+  onSliceSelect?: (key: string) => void;
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -230,7 +233,10 @@ export function Pie3D({
                 filter={`url(#${uid}-shadow)`}
                 className="cursor-pointer"
                 onMouseMove={track(g.key)}
-                onClick={() => setActive((cur) => (cur === g.key ? null : g.key))}
+                onClick={() => {
+                  setActive((cur) => (cur === g.key ? null : g.key));
+                  onSliceSelect?.(g.key);
+                }}
               />
             ))}
 
@@ -293,6 +299,9 @@ export function Pie3D({
                   onMouseLeave={leave}
                   onFocus={() => setActive(slice.key)}
                   onBlur={leave}
+                  onClick={() => {
+                    if (!empty) onSliceSelect?.(slice.key);
+                  }}
                   className={`flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-xs transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-default ${
                     !empty && active === slice.key ? "bg-soft" : "hover:bg-soft/60"
                   } ${empty ? "opacity-45" : ""}`}

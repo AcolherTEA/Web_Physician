@@ -5,8 +5,11 @@ import { Plus, X } from "lucide-react";
 import { useParams } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
-import { Button, ErrorText, Field, PageHeader, SectionCard, SoftSelect } from "@/components/ui";
-import { authErrorMessage } from "@/lib/api/client";
+import { SoftDateField } from "@/components/soft-date-field";
+import { PageSkeleton, QueryErrorState } from "@/components/skeleton";
+import { useToast } from "@/components/toast";
+import { Button, Field, PageHeader, SectionCard, SoftSelect } from "@/components/ui";
+import { friendlyError } from "@/lib/api/client";
 import {
   listClinicalCatalog,
   updatePatient,
@@ -47,7 +50,7 @@ export default function PatientClinicalPage() {
   const patientId = params.id;
   const session = useAuthStore((s) => s.session);
   const queryClient = useQueryClient();
-  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
 
   const [diagnosisConfirmed, setDiagnosisConfirmed] = useState(false);
   const [diagnosisDate, setDiagnosisDate] = useState("");
@@ -152,7 +155,7 @@ export default function PatientClinicalPage() {
         a.substance.trim().toLowerCase() === substance.toLowerCase(),
     );
     if (exists) {
-      setError("Essa alergia já está na lista.");
+      toast.error("Essa alergia já está na lista.");
       return;
     }
     setAllergies((prev) => [
@@ -165,7 +168,6 @@ export default function PatientClinicalPage() {
     ]);
     setAllergySubstance("");
     setAllergyReaction("");
-    setError(null);
   }
 
   function removeAllergy(index: number) {
@@ -210,10 +212,11 @@ export default function PatientClinicalPage() {
       });
     },
     onSuccess: async () => {
-      setError(null);
+      toast.success("Perfil clínico salvo.");
       await queryClient.invalidateQueries({ queryKey: ["patient", patientId] });
+      await queryClient.invalidateQueries({ queryKey: ["patients"] });
     },
-    onError: (err) => setError(authErrorMessage(err)),
+    onError: (err) => toast.error(friendlyError(err)),
   });
 
   function onSubmit(e: FormEvent) {
@@ -222,11 +225,16 @@ export default function PatientClinicalPage() {
   }
 
   if (query.isLoading) {
-    return <p className="text-sm text-muted">Carregando perfil clínico…</p>;
+    return <PageSkeleton variant="form" />;
   }
 
   if (query.error) {
-    return <ErrorText>{authErrorMessage(query.error)}</ErrorText>;
+    return (
+      <QueryErrorState
+        message={friendlyError(query.error)}
+        onRetry={() => void query.refetch()}
+      />
+    );
   }
 
   return (
@@ -252,11 +260,10 @@ export default function PatientClinicalPage() {
               Diagnóstico confirmado
             </label>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field
+              <SoftDateField
                 label="Data do diagnóstico"
-                type="date"
                 value={diagnosisDate}
-                onChange={(e) => setDiagnosisDate(e.target.value)}
+                onChange={setDiagnosisDate}
                 required={diagnosisConfirmed}
               />
               <label className="block space-y-1.5">
@@ -443,8 +450,6 @@ export default function PatientClinicalPage() {
             placeholder="Observações clínicas relevantes…"
           />
         </SectionCard>
-
-        <ErrorText>{error}</ErrorText>
 
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={save.isPending}>

@@ -75,6 +75,14 @@ const UI_COLORS: Record<string, string> = {
   red: "#F0605D",
 };
 
+/** Token de cor do catálogo (`purple`, `teal`…) → hex para CSS. */
+export function resolveUiColor(token?: string | null, fallback = GOOD) {
+  if (!token) return fallback;
+  const key = token.trim().toLowerCase();
+  if (key.startsWith("#")) return key;
+  return UI_COLORS[key] ?? fallback;
+}
+
 /** Ordem clínica de leitura; desfechos fora da lista vão para o fim. */
 const OUTCOME_ORDER = [
   "SLEEP",

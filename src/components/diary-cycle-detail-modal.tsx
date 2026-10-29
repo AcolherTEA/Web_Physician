@@ -2,18 +2,17 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 
+import { SkeletonText } from "@/components/skeleton";
 import { Badge, Button, EmptyState, ErrorText } from "@/components/ui";
 import {
-  getDiaryBoard,
-  listAdhocOutcomes,
+  getDiaryCycle,
   type DiaryFieldAnswer,
   type DiaryHistoryItem,
-  type DiaryOutcomeCard,
   type DiaryQuestion,
 } from "@/lib/api/clinical";
-import { authErrorMessage } from "@/lib/api/client";
+import { friendlyError } from "@/lib/api/client";
 
 type Props = {
   patientId: string;
@@ -83,22 +82,27 @@ function hasAnswer(field: DiaryFieldAnswer) {
 }
 
 function QuestionsBlock({ questions }: { questions: DiaryQuestion[] }) {
-  const answered = questions.filter((q) => q.fields.some(hasAnswer));
-  if (!answered.length) {
+  const withAnswers = questions
+    .map((q) => ({
+      ...q,
+      fields: (q.fields ?? []).filter(hasAnswer),
+    }))
+    .filter((q) => q.fields.length > 0);
+
+  if (!withAnswers.length) {
     return <EmptyState>Nenhuma resposta registrada neste ciclo.</EmptyState>;
   }
+
   return (
     <div className="space-y-4">
-      {answered.map((q) => (
-        <section key={q.code} className="rounded-2xl border border-line bg-soft/40 p-4">
-          <h3 className="text-sm font-semibold text-text-strong">{q.prompt}</h3>
-          <ul className="mt-3 space-y-2.5">
+      {withAnswers.map((q) => (
+        <section key={q.code} className="rounded-2xl border border-line/70 bg-soft/40 p-4">
+          <h3 className="text-sm font-semibold text-text-strong">{q.prompt || q.code}</h3>
+          <ul className="mt-3 space-y-2">
             {q.fields.map((f) => (
-              <li key={f.code} className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-                <span className="text-xs font-medium text-muted">{f.label}</span>
-                <span className="text-sm font-semibold text-text-strong sm:text-right">
-                  {formatFieldValue(f)}
-                </span>
+              <li key={f.code} className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                <span className="text-muted">{f.label}</span>
+                <span className="font-medium text-text-strong">{formatFieldValue(f)}</span>
               </li>
             ))}
           </ul>
@@ -109,20 +113,10 @@ function QuestionsBlock({ questions }: { questions: DiaryQuestion[] }) {
 }
 
 export function DiaryCycleDetailModal({ patientId, item, open, onClose }: Props) {
-  const boardQuery = useQuery({
-    queryKey: ["diary-board", patientId, item?.periodStart],
-    queryFn: () => getDiaryBoard(patientId, item!.periodStart),
-    enabled: open && !!patientId && !!item?.periodStart && item?.cadence !== "ADHOC",
-  });
-
-  const adhocQuery = useQuery({
-    queryKey: ["adhoc-outcomes", patientId],
-    queryFn: () => listAdhocOutcomes(patientId),
-    enabled:
-      open &&
-      !!patientId &&
-      !!item &&
-      (item.cadence === "ADHOC" || boardQuery.isFetched),
+  const cycleQuery = useQuery({
+    queryKey: ["diary-cycle", patientId, item?.cycleId],
+    queryFn: () => getDiaryCycle(patientId, item!.cycleId),
+    enabled: open && !!patientId && !!item?.cycleId,
   });
 
   useEffect(() => {
@@ -139,51 +133,11 @@ export function DiaryCycleDetailModal({ patientId, item, open, onClose }: Props)
     };
   }, [open, onClose]);
 
-  const detail = useMemo(() => {
-    if (!item) return null;
-
-    const fromBoard = (boardQuery.data?.items ?? []).find(
-      (c) => c.cycleId === item.cycleId || (c.outcomeCode === item.outcomeCode && c.periodStart === item.periodStart),
-    );
-    if (fromBoard) {
-      return {
-        card: fromBoard as DiaryOutcomeCard,
-        source: "board" as const,
-      };
-    }
-
-    for (const outcome of adhocQuery.data ?? []) {
-      const event = outcome.events.find((e) => e.cycleId === item.cycleId);
-      if (event) {
-        return {
-          card: {
-            outcomeCode: outcome.outcomeCode,
-            outcomeName: outcome.outcomeName,
-            uiColor: outcome.uiColor,
-            cadence: "ADHOC",
-            periodStart: event.date,
-            periodEnd: event.date,
-            fillStatus: event.fillStatus,
-            late: item.late,
-            cycleId: event.cycleId,
-            savedAt: event.savedAt,
-            questions: event.questions?.length ? event.questions : outcome.questions,
-          } satisfies DiaryOutcomeCard,
-          source: "adhoc" as const,
-        };
-      }
-    }
-
-    return null;
-  }, [item, boardQuery.data, adhocQuery.data]);
-
   if (!open || !item) return null;
 
-  const loading =
-    (item.cadence !== "ADHOC" && boardQuery.isLoading) ||
-    ((item.cadence === "ADHOC" || boardQuery.isSuccess) && adhocQuery.isLoading && !detail);
-  const error = boardQuery.error || adhocQuery.error;
-  const card = detail?.card;
+  const card = cycleQuery.data;
+  const loading = cycleQuery.isLoading;
+  const error = cycleQuery.error;
 
   return (
     <div
@@ -220,9 +174,7 @@ export function DiaryCycleDetailModal({ patientId, item, open, onClose }: Props)
               <Badge variant={fillVariant(card?.fillStatus || item.fillStatus, item.late)}>
                 {fillLabel(card?.fillStatus || item.fillStatus, item.late)}
               </Badge>
-              {item.outcomeCode ? (
-                <Badge variant="muted">{item.outcomeCode}</Badge>
-              ) : null}
+              {item.outcomeCode ? <Badge variant="muted">{item.outcomeCode}</Badge> : null}
             </div>
           </div>
           <Button type="button" variant="ghost" onClick={onClose} aria-label="Fechar" className="shrink-0">
@@ -231,15 +183,15 @@ export function DiaryCycleDetailModal({ patientId, item, open, onClose }: Props)
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          <ErrorText>{error ? authErrorMessage(error) : null}</ErrorText>
+          <ErrorText>{error ? friendlyError(error) : null}</ErrorText>
           {loading ? (
-            <p className="text-sm text-muted">Carregando respostas…</p>
+            <SkeletonText lines={5} />
           ) : card ? (
             <QuestionsBlock questions={card.questions ?? []} />
           ) : (
             <EmptyState>
               Não foi possível carregar as respostas deste registro. O ciclo pode ter sido
-              removido ou ainda não ter respostas.
+              removido.
             </EmptyState>
           )}
         </div>

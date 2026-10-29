@@ -5,9 +5,10 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { Pie3D } from "@/components/analytics/Pie3D";
-import { Badge, EmptyState, ErrorText, SectionCard, SoftSelect } from "@/components/ui";
+import { Skeleton } from "@/components/skeleton";
+import { Badge, EmptyState, SectionCard, SoftSelect } from "@/components/ui";
 import { getOutcomeContinuity, type Continuity } from "@/lib/api/clinical";
-import { authErrorMessage } from "@/lib/api/client";
+import { ApiError, friendlyError } from "@/lib/api/client";
 import type { PatientAnalytics } from "@/lib/api/patients";
 import type { DistributionSlice } from "@/lib/distribution";
 
@@ -166,11 +167,21 @@ export function OutcomeFillSelectCard({
         <EmptyState>Sem desfechos no período selecionado.</EmptyState>
       ) : (
         <>
-          <ErrorText>
-            {continuityQuery.error ? authErrorMessage(continuityQuery.error) : null}
-          </ErrorText>
           {continuityQuery.isLoading ? (
-            <p className="text-sm text-muted">Carregando preenchimento…</p>
+            <div className="space-y-3">
+              <Skeleton className="mx-auto h-40 w-40 rounded-full" />
+              <Skeleton className="h-3 w-full rounded-full" />
+              <Skeleton className="h-3 w-2/3 rounded-full" />
+            </div>
+          ) : continuityQuery.error instanceof ApiError &&
+            (continuityQuery.error.data.code === "OUTCOME_NOT_MONITORED" ||
+              continuityQuery.error.status === 404) ? (
+            <EmptyState>
+              {selectedName} não está em acompanhamento agora. Ative o desfecho em Cuidado →
+              Desfechos acompanhados para ver preenchimento esperado.
+            </EmptyState>
+          ) : continuityQuery.error ? (
+            <EmptyState>{friendlyError(continuityQuery.error)}</EmptyState>
           ) : days.length === 0 ? (
             <EmptyState>Sem slots esperados para {selectedName} neste intervalo.</EmptyState>
           ) : (
@@ -179,20 +190,17 @@ export function OutcomeFillSelectCard({
                 {selectedName}: {plural(filledCount, "preenchido", "preenchidos")} de{" "}
                 {days.length}
               </p>
-              <button
-                type="button"
-                className="w-full rounded-2xl text-left transition hover:bg-soft/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                onClick={() => setDatesOpen((v) => !v)}
-                aria-expanded={datesOpen}
-                aria-controls="outcome-fill-dates"
-              >
-                <Pie3D
-                  slices={slices}
-                  ariaLabel={`${selectedName}: preenchidos e não preenchidos`}
-                  showLabels={false}
-                  layout="side"
-                />
-              </button>
+              <Pie3D
+                slices={slices}
+                ariaLabel={`${selectedName}: preenchidos e não preenchidos`}
+                showLabels={false}
+                layout="side"
+                onSliceSelect={(key) => {
+                  if (key === "filled") openDates("filled");
+                  else if (key === "missing") openDates("missing");
+                  else openDates("all");
+                }}
+              />
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -215,6 +223,7 @@ export function OutcomeFillSelectCard({
                   onClick={() => setDatesOpen((v) => !v)}
                   className="inline-flex items-center gap-1 text-sm font-medium text-primary"
                   aria-expanded={datesOpen}
+                  aria-controls="outcome-fill-dates"
                 >
                   {datesOpen ? "Ocultar datas" : "Ver quando"}
                   <ChevronDown

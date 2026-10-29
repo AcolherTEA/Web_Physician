@@ -19,6 +19,8 @@ import {
 
 import { ChartPanel } from "@/components/analytics/ChartPanel";
 import { DistributionPanorama } from "@/components/analytics/DistributionPanorama";
+import { SoftDateField } from "@/components/soft-date-field";
+import { PageSkeleton } from "@/components/skeleton";
 import {
   Button,
   ChartBox,
@@ -26,12 +28,12 @@ import {
   ChipSelect,
   EmptyState,
   ErrorText,
-  Field,
   MetricCard,
   SectionCard,
   SegmentedControl,
   chartFillStyle,
 } from "@/components/ui";
+import { friendlyError } from "@/lib/api/client";
 import {
   beforeAfterMean,
   fieldSeriesLabel,
@@ -44,7 +46,6 @@ import {
   listMedications,
   listOutcomeCatalog,
 } from "@/lib/api/clinical";
-import { authErrorMessage } from "@/lib/api/client";
 import {
   getMedicationTimeline,
   getPatientAnalytics,
@@ -395,21 +396,11 @@ function AnalysisPageContent() {
       />
       {period === "custom" ? (
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
-          <div className="min-w-0 sm:w-40">
-            <Field
-              label="De"
-              type="date"
-              value={customFrom}
-              onChange={(e) => setCustomFrom(e.target.value)}
-            />
+          <div className="min-w-0 sm:w-44">
+            <SoftDateField label="De" value={customFrom} onChange={setCustomFrom} />
           </div>
-          <div className="min-w-0 sm:w-40">
-            <Field
-              label="Até"
-              type="date"
-              value={customTo}
-              onChange={(e) => setCustomTo(e.target.value)}
-            />
+          <div className="min-w-0 sm:w-44">
+            <SoftDateField label="Até" value={customTo} onChange={setCustomTo} />
           </div>
         </div>
       ) : (
@@ -488,7 +479,7 @@ function AnalysisPageContent() {
           <>
             <ErrorText>
               {insightsQuery.error
-                ? authErrorMessage(insightsQuery.error)
+                ? friendlyError(insightsQuery.error)
                 : null}
             </ErrorText>
             {insightsQuery.isLoading ? (
@@ -586,7 +577,7 @@ function AnalysisPageContent() {
         ) : (
           <>
             <ErrorText>
-              {query.error ? authErrorMessage(query.error) : null}
+              {query.error ? friendlyError(query.error) : null}
             </ErrorText>
             {query.isLoading ? (
               <p className="text-sm text-muted">Carregando séries…</p>
@@ -1259,7 +1250,7 @@ function AnalysisPageContent() {
 
 export default function AnalysisPage() {
   return (
-    <Suspense fallback={<p className="text-sm text-muted">Carregando…</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <AnalysisPageContent />
     </Suspense>
   );

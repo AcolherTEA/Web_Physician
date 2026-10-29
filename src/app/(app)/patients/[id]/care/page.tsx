@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ClipboardPlus, FileText, Paperclip, Stethoscope } from "lucide-react";
+import { Activity, ClipboardPlus, FileText, Paperclip, Stethoscope } from "lucide-react";
 import { Suspense } from "react";
 
+import { PageSkeleton } from "@/components/skeleton";
 import { useEmbedMode, withEmbed } from "@/lib/embed";
 
 const CARDS = [
@@ -13,6 +14,12 @@ const CARDS = [
     title: "Medicações",
     body: "Prescrever, ajustar e acompanhar adesão — incluindo doses avulsas do cuidador.",
     icon: ClipboardPlus,
+  },
+  {
+    href: "monitors",
+    title: "Desfechos acompanhados",
+    body: "Ver e editar o que a família acompanha no diário — adicionar ou remover desfechos.",
+    icon: Activity,
   },
   {
     href: "clinical",
@@ -70,7 +77,7 @@ function CareHubInner() {
 
 export default function CareHubPage() {
   return (
-    <Suspense fallback={<p className="text-sm text-muted">Carregando…</p>}>
+    <Suspense fallback={<PageSkeleton variant="grid" />}>
       <CareHubInner />
     </Suspense>
   );

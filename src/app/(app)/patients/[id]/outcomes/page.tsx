@@ -20,7 +20,7 @@ export default function OutcomesIndexPage() {
     enabled: !!session && !!patientId,
   });
   const catalog = useQuery({
-    queryKey: ["outcomes-catalog"],
+    queryKey: ["outcome-catalog"],
     queryFn: listOutcomeCatalog,
     enabled: !!session,
   });

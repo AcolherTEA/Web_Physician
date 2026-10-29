@@ -5,14 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 
-import { Button, ErrorText, Field, PageHeader, SectionCard } from "@/components/ui";
-import { authErrorMessage } from "@/lib/api/client";
+import { SoftDateField } from "@/components/soft-date-field";
+import { useToast } from "@/components/toast";
+import { Button, Field, PageHeader, SectionCard, SoftSelect } from "@/components/ui";
+import { friendlyError } from "@/lib/api/client";
 import { createPatient, searchCaregivers } from "@/lib/api/patients";
 import type { CaregiverSummary } from "@/lib/api/types";
 import { useAuthStore } from "@/stores/auth-store";
-
-const selectClass =
-  "w-full rounded-2xl border border-input-border bg-input-bg px-3 py-2.5 text-sm text-text outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20";
 
 function normalizeCaregiverQuery(raw: string) {
   const trimmed = raw.trim();
@@ -33,6 +32,7 @@ function canSearchCaregiver(q: string) {
 export default function NewPatientPage() {
   const router = useRouter();
   const session = useAuthStore((s) => s.session);
+  const toast = useToast();
   const [fullName, setFullName] = useState("");
   const [birthDate, setBirthDate] = useState("");
   const [sex, setSex] = useState("NOT_INFORMED");
@@ -40,7 +40,6 @@ export default function NewPatientPage() {
   const [caregiverQuery, setCaregiverQuery] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [selectedCaregiver, setSelectedCaregiver] = useState<CaregiverSummary | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
@@ -67,7 +66,6 @@ export default function NewPatientPage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    setError(null);
     setPending(true);
     try {
       const email = caregiverEmail.trim().toLowerCase();
@@ -83,9 +81,10 @@ export default function NewPatientPage() {
         clinicalTraits: [],
         allergies: [],
       });
+      toast.success("Paciente cadastrado.");
       router.replace(`/patients/${created.id}/consultations`);
     } catch (err) {
-      setError(authErrorMessage(err));
+      toast.error(friendlyError(err));
       setPending(false);
     }
   }
@@ -120,25 +119,25 @@ export default function NewPatientPage() {
                 placeholder="Nome completo"
               />
             </div>
-            <Field
+            <SoftDateField
               label="Data de nascimento"
-              type="date"
               value={birthDate}
-              onChange={(e) => setBirthDate(e.target.value)}
+              onChange={setBirthDate}
               required
             />
             <label className="block space-y-1.5">
               <span className="text-sm font-medium text-text-strong">Sexo</span>
-              <select
-                className={selectClass}
+              <SoftSelect
+                aria-label="Sexo"
                 value={sex}
-                onChange={(e) => setSex(e.target.value)}
-              >
-                <option value="FEMALE">Feminino</option>
-                <option value="MALE">Masculino</option>
-                <option value="INTERSEX">Intersexo</option>
-                <option value="NOT_INFORMED">Prefiro não informar</option>
-              </select>
+                onChange={setSex}
+                options={[
+                  { value: "FEMALE", label: "Feminino" },
+                  { value: "MALE", label: "Masculino" },
+                  { value: "INTERSEX", label: "Intersexo" },
+                  { value: "NOT_INFORMED", label: "Prefiro não informar" },
+                ]}
+              />
             </label>
           </div>
         </SectionCard>
@@ -208,8 +207,6 @@ export default function NewPatientPage() {
             </div>
           )}
         </SectionCard>
-
-        <ErrorText>{error}</ErrorText>
 
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={pending || !caregiverEmail.trim()}>
