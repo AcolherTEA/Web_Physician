@@ -1,9 +1,11 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import { useParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 
+import { DiaryCycleDetailModal } from "@/components/diary-cycle-detail-modal";
 import {
   Badge,
   ChipSelect,
@@ -19,6 +21,7 @@ import {
   listMedications,
   listOutcomeCatalog,
   type Administration,
+  type DiaryHistoryItem,
 } from "@/lib/api/clinical";
 import { authErrorMessage } from "@/lib/api/client";
 import { useAuthStore } from "@/stores/auth-store";
@@ -106,6 +109,7 @@ function PatientHistoryInner() {
   const [outcomeFilter, setOutcomeFilter] = useState<string[]>([]);
   const [medFilter, setMedFilter] = useState<MedFilter>("ALL");
   const [medicationFilter, setMedicationFilter] = useState<string[]>([]);
+  const [selectedCycle, setSelectedCycle] = useState<DiaryHistoryItem | null>(null);
 
   const diaryQuery = useQuery({
     queryKey: ["patient-history", patientId],
@@ -259,26 +263,33 @@ function PatientHistoryInner() {
           ) : (
             <ol className="space-y-3">
               {filteredDiary.map((item) => (
-                <li
-                  key={item.cycleId}
-                  className="rounded-2xl border border-line bg-soft/40 p-4"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-text-strong">
-                        {item.outcomeName || item.outcomeCode || "Registro"}
+                <li key={item.cycleId}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCycle(item)}
+                    className="flex w-full items-start gap-3 rounded-2xl border border-line bg-soft/40 p-4 text-left transition hover:border-primary/40 hover:bg-primary-soft/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                    aria-label={`Abrir detalhes de ${item.outcomeName || item.outcomeCode} em ${item.periodStart}`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-text-strong">
+                            {item.outcomeName || item.outcomeCode || "Registro"}
+                          </p>
+                          <p className="mt-0.5 font-mono text-xs text-muted">{item.outcomeCode}</p>
+                        </div>
+                        <Badge variant={fillVariant(item.fillStatus, item.late)}>
+                          {fillLabel(item.fillStatus, item.late)}
+                        </Badge>
+                      </div>
+                      <p className="mt-2 text-sm text-muted">
+                        {item.periodStart}
+                        {item.periodEnd !== item.periodStart ? ` → ${item.periodEnd}` : ""}
+                        {item.savedAt ? ` · salvo ${formatWhen(item.savedAt)}` : ""}
                       </p>
-                      <p className="mt-0.5 font-mono text-xs text-muted">{item.outcomeCode}</p>
                     </div>
-                    <Badge variant={fillVariant(item.fillStatus, item.late)}>
-                      {fillLabel(item.fillStatus, item.late)}
-                    </Badge>
-                  </div>
-                  <p className="mt-2 text-sm text-muted">
-                    {item.periodStart}
-                    {item.periodEnd !== item.periodStart ? ` → ${item.periodEnd}` : ""}
-                    {item.savedAt ? ` · salvo ${formatWhen(item.savedAt)}` : ""}
-                  </p>
+                    <ChevronRight size={18} className="mt-1 shrink-0 text-muted" aria-hidden />
+                  </button>
                 </li>
               ))}
             </ol>
@@ -340,6 +351,13 @@ function PatientHistoryInner() {
           )}
         </SectionCard>
       )}
+
+      <DiaryCycleDetailModal
+        patientId={patientId}
+        item={selectedCycle}
+        open={!!selectedCycle}
+        onClose={() => setSelectedCycle(null)}
+      />
     </div>
   );
 }

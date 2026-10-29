@@ -375,11 +375,11 @@ export function MetricCard({
         ? "text-success"
         : "text-text-strong";
   return (
-    <div className="min-w-0 px-2 py-1 text-center sm:text-left">
+    <div className="min-w-0 rounded-2xl border border-line bg-card p-4 text-center shadow-[var(--shadow-card)] sm:text-left">
       <p className={`text-2xl font-semibold tabular-nums tracking-tight ${valueColor}`}>
         {value}
       </p>
-      <p className="mt-0.5 text-xs text-muted">
+      <p className="mt-1 text-xs text-muted">
         {label}
         {hint ? ` · ${hint}` : ""}
       </p>

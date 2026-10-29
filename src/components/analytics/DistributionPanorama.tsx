@@ -1,7 +1,9 @@
 "use client";
 
-import { useMemo } from "react";
+import { ChevronDown } from "lucide-react";
+import { useMemo, useState } from "react";
 
+import { OutcomeFillSelectCard } from "@/components/analytics/OutcomeFillSelectCard";
 import { Pie3D } from "@/components/analytics/Pie3D";
 import { Badge, EmptyState, SectionCard } from "@/components/ui";
 import type { OutcomeCatalogItem } from "@/lib/api/clinical";
@@ -10,8 +12,8 @@ import {
   adherenceSlices,
   buildOutcomeDistributions,
   diaryFillSummary,
-  recordsByOutcomeSlices,
   type FieldDistribution,
+  type OutcomeDistribution,
 } from "@/lib/distribution";
 
 function plural(n: number, one: string, many: string) {
@@ -35,18 +37,94 @@ function FieldCard({ field, outcomeName }: { field: FieldDistribution; outcomeNa
   );
 }
 
+function OutcomeAccordionRow({
+  outcome,
+  expanded,
+  onToggle,
+}: {
+  outcome: OutcomeDistribution;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <section className="rounded-[1.25rem] border border-line/80 bg-card shadow-[var(--shadow-card)]">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex w-full items-center gap-3 rounded-[1.25rem] px-3 py-3 text-left transition hover:bg-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:px-4"
+        aria-expanded={expanded}
+        aria-controls={`panorama-outcome-${outcome.outcomeCode}`}
+      >
+        <ChevronDown
+          size={18}
+          className={`shrink-0 text-muted transition ${expanded ? "" : "-rotate-90"}`}
+          aria-hidden
+        />
+        <span
+          className="h-3 w-3 shrink-0 rounded-full"
+          style={{ backgroundColor: outcome.accent }}
+          aria-hidden
+        />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-base font-semibold text-text-strong sm:text-lg">
+            {outcome.outcomeName}
+          </span>
+          <span className="block text-sm text-muted">
+            {plural(outcome.records, "registro", "registros")} no período
+            {outcome.fields.length
+              ? ` · ${plural(outcome.fields.length, "campo", "campos")}`
+              : ""}
+          </span>
+        </span>
+      </button>
+
+      {expanded ? (
+        <div
+          id={`panorama-outcome-${outcome.outcomeCode}`}
+          className="border-t border-line/70 px-4 pb-4 pt-3 sm:px-6 sm:pb-6"
+        >
+          {outcome.fields.length === 0 ? (
+            <EmptyState>Sem campos Sim/Não ou Likert neste desfecho.</EmptyState>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+              {outcome.fields.map((field) => (
+                <FieldCard key={field.fieldCode} field={field} outcomeName={outcome.outcomeName} />
+              ))}
+            </div>
+          )}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 export function DistributionPanorama({
+  patientId,
   data,
   catalog,
+  from,
+  to,
 }: {
+  patientId: string;
   data: PatientAnalytics;
   catalog?: OutcomeCatalogItem[];
+  from: string;
+  to: string;
 }) {
   const outcomes = useMemo(() => buildOutcomeDistributions(data, catalog), [data, catalog]);
   const fill = useMemo(() => diaryFillSummary(data.frequency), [data.frequency]);
   const adherence = useMemo(() => adherenceSlices(data.medications), [data.medications]);
-  const byOutcome = useMemo(() => recordsByOutcomeSlices(data.frequency), [data.frequency]);
   const doses = adherence.reduce((s, x) => s + x.value, 0);
+  const [expandedCodes, setExpandedCodes] = useState<Set<string>>(() => new Set());
+
+  function toggle(code: string) {
+    setExpandedCodes((prev) => {
+      const next = new Set(prev);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return next;
+    });
+  }
 
   return (
     <div className="space-y-5">
@@ -72,48 +150,28 @@ export function DistributionPanorama({
           <Pie3D slices={adherence} ariaLabel="Administrações por status" />
         </SectionCard>
 
-        <SectionCard
-          title="Registros por desfecho"
-          description="O que a família mais acompanhou."
+        <OutcomeFillSelectCard
+          patientId={patientId}
+          data={data}
+          from={from}
+          to={to}
           className="md:col-span-2 xl:col-span-1"
-        >
-          <Pie3D
-            slices={byOutcome}
-            ariaLabel="Ciclos do diário por desfecho"
-            showLabels={false}
-            layout="side"
-          />
-        </SectionCard>
+        />
       </div>
 
       {outcomes.length === 0 ? (
         <EmptyState>Sem respostas do diário no período selecionado.</EmptyState>
       ) : (
-        outcomes.map((outcome) => (
-          <section
-            key={outcome.outcomeCode}
-            className="rounded-[1.25rem] border border-line/80 bg-card p-4 shadow-[var(--shadow-card)] sm:p-6"
-          >
-            <header className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="flex items-center gap-2.5 text-lg font-semibold text-text-strong">
-                <span
-                  className="h-3 w-3 shrink-0 rounded-full"
-                  style={{ backgroundColor: outcome.accent }}
-                  aria-hidden
-                />
-                {outcome.outcomeName}
-              </h2>
-              <p className="text-sm text-muted">
-                {plural(outcome.records, "registro", "registros")} no período
-              </p>
-            </header>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-              {outcome.fields.map((field) => (
-                <FieldCard key={field.fieldCode} field={field} outcomeName={outcome.outcomeName} />
-              ))}
-            </div>
-          </section>
-        ))
+        <div className="space-y-3">
+          {outcomes.map((outcome) => (
+            <OutcomeAccordionRow
+              key={outcome.outcomeCode}
+              outcome={outcome}
+              expanded={expandedCodes.has(outcome.outcomeCode)}
+              onToggle={() => toggle(outcome.outcomeCode)}
+            />
+          ))}
+        </div>
       )}
     </div>
   );

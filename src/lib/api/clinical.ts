@@ -186,22 +186,98 @@ export function getOutcomeContinuity(patientId: string, outcomeCode: string, fro
   );
 }
 
-export function listDiaryHistory(patientId: string, outcomeCode?: string) {
+export type DiaryHistoryItem = {
+  cycleId: string;
+  outcomeCode: string;
+  outcomeName: string;
+  uiColor?: string | null;
+  cadence?: string | null;
+  periodStart: string;
+  periodEnd: string;
+  fillStatus: string;
+  late: boolean;
+  savedAt?: string | null;
+};
+
+export type DiaryFieldAnswer = {
+  code: string;
+  label: string;
+  fieldType: string;
+  required: boolean;
+  likertMin?: number | null;
+  likertMax?: number | null;
+  likertMinLabel?: string | null;
+  likertMaxLabel?: string | null;
+  text?: string | null;
+  boolValue?: boolean | null;
+  numberValue?: number | null;
+};
+
+export type DiaryQuestion = {
+  code: string;
+  prompt: string;
+  required: boolean;
+  fields: DiaryFieldAnswer[];
+};
+
+export type DiaryOutcomeCard = {
+  outcomeCode: string;
+  outcomeName: string;
+  uiColor?: string | null;
+  cadence?: string | null;
+  periodStart: string;
+  periodEnd: string;
+  fillStatus: string;
+  late: boolean;
+  cycleId?: string | null;
+  savedAt?: string | null;
+  questions: DiaryQuestion[];
+};
+
+export type DiaryBoard = {
+  date: string;
+  items: DiaryOutcomeCard[];
+};
+
+export type AdhocOutcome = {
+  outcomeCode: string;
+  outcomeName: string;
+  uiColor?: string | null;
+  questions: DiaryQuestion[];
+  events: Array<{
+    cycleId: string;
+    date: string;
+    fillStatus: string;
+    savedAt?: string | null;
+    questions: DiaryQuestion[];
+  }>;
+};
+
+export function listDiaryHistory(
+  patientId: string,
+  outcomeCode?: string,
+  from?: string,
+  to?: string,
+) {
   const params = new URLSearchParams();
   if (outcomeCode) params.set("outcomeCode", outcomeCode);
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
   const q = params.toString();
-  return apiFetch<{
-    items: Array<{
-      cycleId: string;
-      outcomeCode: string;
-      outcomeName: string;
-      periodStart: string;
-      periodEnd: string;
-      fillStatus: string;
-      late: boolean;
-      savedAt?: string | null;
-    }>;
-  }>(`/api/v1/patients/${patientId}/diary/history${q ? `?${q}` : ""}`);
+  return apiFetch<{ items: DiaryHistoryItem[] }>(
+    `/api/v1/patients/${patientId}/diary/history${q ? `?${q}` : ""}`,
+  );
+}
+
+export function getDiaryBoard(patientId: string, date?: string) {
+  const params = new URLSearchParams();
+  if (date) params.set("date", date);
+  const q = params.toString();
+  return apiFetch<DiaryBoard>(`/api/v1/patients/${patientId}/diary${q ? `?${q}` : ""}`);
+}
+
+export function listAdhocOutcomes(patientId: string) {
+  return apiFetch<AdhocOutcome[]>(`/api/v1/patients/${patientId}/adhoc-outcomes`);
 }
 
 export function listAttachments(patientId: string, entityType?: string) {

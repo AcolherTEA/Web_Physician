@@ -1,11 +1,18 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useState } from "react";
 
+import { DiaryCycleDetailModal } from "@/components/diary-cycle-detail-modal";
 import { Button, EmptyState, ErrorText, PageHeader } from "@/components/ui";
-import { getOutcomeContinuity, listDiaryHistory } from "@/lib/api/clinical";
+import {
+  getOutcomeContinuity,
+  listDiaryHistory,
+  type DiaryHistoryItem,
+} from "@/lib/api/clinical";
 import { authErrorMessage } from "@/lib/api/client";
 import { useAuthStore } from "@/stores/auth-store";
 
@@ -14,6 +21,7 @@ export default function OutcomeDetailPage() {
   const patientId = params.id;
   const code = decodeURIComponent(params.code);
   const session = useAuthStore((s) => s.session);
+  const [selectedCycle, setSelectedCycle] = useState<DiaryHistoryItem | null>(null);
 
   const continuity = useQuery({
     queryKey: ["continuity", patientId, code],
@@ -49,24 +57,40 @@ export default function OutcomeDetailPage() {
           <EmptyState>Sem slots no intervalo.</EmptyState>
         ) : (
           <div className="flex flex-wrap gap-2">
-            {continuity.data.slots.map((slot) => (
-              <div
-                key={`${slot.periodStart}-${slot.cycleId ?? "x"}`}
-                className={`min-w-[120px] rounded-xl border px-3 py-2 text-xs ${
-                  slot.late
-                    ? "border-danger/40 bg-danger/10 text-danger"
-                    : slot.fillStatus === "COMPLETE"
-                      ? "border-success/40 bg-success/10 text-primary-dark"
-                      : "border-line bg-soft text-muted"
-                }`}
-              >
-                <p className="font-semibold">{slot.periodStart}</p>
-                <p>
-                  {slot.fillStatus}
-                  {slot.late ? " · atrasado" : ""}
-                </p>
-              </div>
-            ))}
+            {continuity.data.slots.map((slot) => {
+              const match = (history.data?.items ?? []).find((i) => i.cycleId === slot.cycleId);
+              const clickable = Boolean(slot.cycleId && match);
+              const className = `min-w-[120px] rounded-xl border px-3 py-2 text-left text-xs transition ${
+                slot.late
+                  ? "border-danger/40 bg-danger/10 text-danger"
+                  : slot.fillStatus === "COMPLETE"
+                    ? "border-success/40 bg-success/10 text-primary-dark"
+                    : "border-line bg-soft text-muted"
+              } ${clickable ? "hover:ring-2 hover:ring-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40" : ""}`;
+              const body = (
+                <>
+                  <p className="font-semibold">{slot.periodStart}</p>
+                  <p>
+                    {slot.fillStatus}
+                    {slot.late ? " · atrasado" : ""}
+                  </p>
+                </>
+              );
+              return clickable ? (
+                <button
+                  key={`${slot.periodStart}-${slot.cycleId ?? "x"}`}
+                  type="button"
+                  className={className}
+                  onClick={() => setSelectedCycle(match!)}
+                >
+                  {body}
+                </button>
+              ) : (
+                <div key={`${slot.periodStart}-${slot.cycleId ?? "x"}`} className={className}>
+                  {body}
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
@@ -82,23 +106,40 @@ export default function OutcomeDetailPage() {
         ) : (
           <ol className="space-y-3">
             {history.data.items.map((item) => (
-              <li key={item.cycleId} className="rounded-2xl border border-line bg-card shadow-[var(--shadow-card)] p-4">
-                <div className="flex justify-between gap-2">
-                  <p className="font-semibold text-text-strong">{item.outcomeName}</p>
-                  <time className="text-xs text-muted">
-                    {item.periodStart}
-                    {item.periodEnd !== item.periodStart ? ` → ${item.periodEnd}` : ""}
-                  </time>
-                </div>
-                <p className="mt-1 text-sm text-muted">
-                  {item.fillStatus}
-                  {item.late ? " · atrasado" : ""}
-                </p>
+              <li key={item.cycleId}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCycle(item)}
+                  className="flex w-full items-start gap-3 rounded-2xl border border-line bg-card p-4 text-left shadow-[var(--shadow-card)] transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  aria-label={`Abrir detalhes de ${item.outcomeName} em ${item.periodStart}`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex justify-between gap-2">
+                      <p className="font-semibold text-text-strong">{item.outcomeName}</p>
+                      <time className="text-xs text-muted">
+                        {item.periodStart}
+                        {item.periodEnd !== item.periodStart ? ` → ${item.periodEnd}` : ""}
+                      </time>
+                    </div>
+                    <p className="mt-1 text-sm text-muted">
+                      {item.fillStatus}
+                      {item.late ? " · atrasado" : ""}
+                    </p>
+                  </div>
+                  <ChevronRight size={18} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+                </button>
               </li>
             ))}
           </ol>
         )}
       </section>
+
+      <DiaryCycleDetailModal
+        patientId={patientId}
+        item={selectedCycle}
+        open={!!selectedCycle}
+        onClose={() => setSelectedCycle(null)}
+      />
     </div>
   );
 }

@@ -593,7 +593,13 @@ function AnalysisPageContent() {
             ) : !data ? (
               <EmptyState>Sem dados de análise.</EmptyState>
             ) : tab === "panorama" ? (
-              <DistributionPanorama data={data} catalog={catalogQuery.data} />
+              <DistributionPanorama
+                patientId={patientId}
+                data={data}
+                catalog={catalogQuery.data}
+                from={from}
+                to={to}
+              />
             ) : tab === "overview" ? (
               <>
                 <ChartPanel
