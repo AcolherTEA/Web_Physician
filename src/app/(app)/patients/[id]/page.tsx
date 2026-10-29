@@ -3,10 +3,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { FormEvent, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 
-import { Button, EmptyState, ErrorText, Field, SectionCard, StatusBadge } from "@/components/ui";
+import { Badge, Button, EmptyState, ErrorText, Field, SectionCard } from "@/components/ui";
 import { authErrorMessage } from "@/lib/api/client";
+import { listConsultations } from "@/lib/api/consultations";
 import {
   createCaregiverInvite,
   getPatient,
@@ -14,6 +15,14 @@ import {
   resendCaregiverInvite,
 } from "@/lib/api/patients";
 import { useAuthStore } from "@/stores/auth-store";
+
+function sexLabel(sex?: string | null) {
+  if (!sex) return "—";
+  const s = sex.toUpperCase();
+  if (s === "M" || s === "MALE" || s === "MASCULINO") return "Masculino";
+  if (s === "F" || s === "FEMALE" || s === "FEMININO") return "Feminino";
+  return sex;
+}
 
 export default function PatientDetailPage() {
   const params = useParams<{ id: string }>();
@@ -35,6 +44,17 @@ export default function PatientDetailPage() {
     queryFn: () => listCaregiverInvites(patientId),
     enabled: !!session && !!patientId,
   });
+
+  const consultationsQuery = useQuery({
+    queryKey: ["consultations", patientId],
+    queryFn: () => listConsultations(patientId),
+    enabled: !!session && !!patientId,
+  });
+
+  const inProgress = useMemo(
+    () => (consultationsQuery.data ?? []).find((c) => c.status === "IN_PROGRESS"),
+    [consultationsQuery.data],
+  );
 
   const inviteMut = useMutation({
     mutationFn: () =>
@@ -76,114 +96,118 @@ export default function PatientDetailPage() {
   const pendingInvites = (invitesQuery.data ?? []).filter((i) => i.status === "PENDING");
 
   return (
-    <div className="space-y-6">
-      <SectionCard
-        title="Consultas"
-        description="Histórico clínico, agendamento e atendimento."
-        actions={
-          <Link href={`/patients/${patientId}/consultations`}>
-            <Button type="button">Abrir consultas</Button>
-          </Link>
-        }
-      >
-        <p className="text-sm text-muted">
-          Ao abrir o paciente pela lista, você entra direto nesta área de consultas.
-        </p>
-      </SectionCard>
-
-      <SectionCard title="Resumo">
-        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+    <div className="space-y-5">
+      {inProgress ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[1.25rem] border border-primary/25 bg-primary-soft/70 px-5 py-4 shadow-[var(--shadow-soft)]">
           <div>
-            <dt className="text-muted">Nascimento</dt>
-            <dd className="font-medium text-text-strong">{patient.birthDate}</dd>
+            <p className="text-sm font-semibold text-primary-dark">Em andamento</p>
+            <p className="mt-0.5 text-sm text-text">
+              Consulta iniciada
+              {inProgress.startedAt
+                ? ` às ${new Date(inProgress.startedAt).toLocaleTimeString("pt-BR", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}`
+                : ""}
+            </p>
           </div>
-          <div>
-            <dt className="text-muted">Município</dt>
-            <dd className="font-medium text-text-strong">{patient.municipality || "—"}</dd>
-          </div>
-          <div>
-            <dt className="text-muted">Status do perfil</dt>
-            <dd className="mt-1">
-              <StatusBadge status={patient.profileStatus} />
-            </dd>
-          </div>
-        </dl>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Link href={`/patients/${patient.id}/care`}>
-            <Button type="button" variant="secondary">
-              Abrir cuidado
-            </Button>
-          </Link>
-          <Link href={`/patients/${patient.id}/analysis`}>
-            <Button type="button" variant="secondary">
-              Ver análises
-            </Button>
-          </Link>
-          <Link href={`/patients/${patient.id}/record`}>
-            <Button type="button" variant="secondary">
-              Registro
-            </Button>
+          <Link href={`/patients/${patientId}/consultations/${inProgress.id}`}>
+            <Button type="button">Continuar</Button>
           </Link>
         </div>
-      </SectionCard>
+      ) : null}
 
-      <SectionCard
-        title="Convite / vínculo de cuidador"
-        className="scroll-mt-24"
-      >
-        <div id="convite" />
-        <form className="flex flex-wrap gap-2" onSubmit={(e) => void onInvite(e)}>
-          <div className="min-w-[240px] flex-1">
-            <Field
-              label="E-mail do cuidador"
-              type="email"
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              required
-            />
-          </div>
-          <div className="flex items-end">
-            <Button type="submit" disabled={inviteMut.isPending}>
-              {inviteMut.isPending ? "Enviando…" : "Convidar / vincular"}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <SectionCard title="Resumo da ficha">
+          <dl className="grid gap-4 text-sm sm:grid-cols-2">
+            <div className="space-y-1">
+              <dt className="text-xs font-medium text-muted">Nascimento</dt>
+              <dd className="font-medium text-text-strong">{patient.birthDate}</dd>
+            </div>
+            <div className="space-y-1">
+              <dt className="text-xs font-medium text-muted">Sexo</dt>
+              <dd className="font-medium text-text-strong">{sexLabel(patient.sex)}</dd>
+            </div>
+            <div className="space-y-1">
+              <dt className="text-xs font-medium text-muted">Município</dt>
+              <dd className="font-medium text-text-strong">{patient.municipality || "—"}</dd>
+            </div>
+            <div className="space-y-1">
+              <dt className="text-xs font-medium text-muted">Status do perfil</dt>
+              <dd>
+                <Badge variant={patient.profileStatus === "PENDING_CAREGIVER" ? "pending" : "success"}>
+                  {patient.profileStatus === "PENDING_CAREGIVER"
+                    ? "Cuidador pendente"
+                    : "Completo"}
+                </Badge>
+              </dd>
+            </div>
+          </dl>
+        </SectionCard>
+
+        <SectionCard
+          title="Cuidador do paciente"
+          description="Envie um convite por e-mail para vincular o responsável."
+        >
+          <div id="convite" />
+          <form
+            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+            onSubmit={(e) => void onInvite(e)}
+          >
+            <div className="min-w-0 flex-1">
+              <Field
+                label="E-mail do cuidador"
+                type="email"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                required
+                placeholder="cuidador@email.com"
+              />
+            </div>
+            <Button type="submit" disabled={inviteMut.isPending} className="shrink-0">
+              {inviteMut.isPending ? "Enviando…" : "Enviar convite"}
             </Button>
-          </div>
-        </form>
-        <ErrorText>{inviteError}</ErrorText>
-        {inviteOk ? <p className="mt-2 text-sm text-primary">{inviteOk}</p> : null}
+          </form>
+          <ErrorText>{inviteError}</ErrorText>
+          {inviteOk ? <p className="mt-2 text-sm text-primary">{inviteOk}</p> : null}
 
-        <div className="mt-5 border-t border-line pt-4">
-          <h3 className="text-sm font-semibold text-text-strong">Convites pendentes</h3>
-          {invitesQuery.isLoading ? (
-            <p className="mt-2 text-sm text-muted">Carregando convites…</p>
-          ) : pendingInvites.length === 0 ? (
-            <p className="mt-2 text-sm text-muted">Nenhum convite pendente.</p>
-          ) : (
-            <ul className="mt-2 space-y-2">
-              {pendingInvites.map((invite) => (
-                <li
-                  key={invite.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-soft px-3 py-2 text-sm"
-                >
-                  <div>
-                    <p className="font-medium text-text-strong">{invite.email}</p>
-                    <p className="text-xs text-muted">
-                      {invite.status} · expira {new Date(invite.expiresAt).toLocaleString("pt-BR")}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={resendMut.isPending}
-                    onClick={() => resendMut.mutate(invite.id)}
+          <div className="mt-5">
+            <h3 className="text-sm font-semibold text-text-strong">Convites pendentes</h3>
+            {invitesQuery.isLoading ? (
+              <p className="mt-2 text-sm text-muted">Carregando convites…</p>
+            ) : pendingInvites.length === 0 ? (
+              <p className="mt-2 text-sm text-muted">Nenhum convite pendente.</p>
+            ) : (
+              <ul className="mt-3 space-y-2.5">
+                {pendingInvites.map((invite) => (
+                  <li
+                    key={invite.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line/80 bg-soft/70 px-4 py-3 text-sm"
                   >
-                    Reenviar
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </SectionCard>
+                    <div className="min-w-0">
+                      <p className="font-medium text-text-strong">{invite.email}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <Badge variant="pending">Pendente</Badge>
+                        <span className="text-xs text-muted">
+                          expira {new Date(invite.expiresAt).toLocaleString("pt-BR")}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="text-sm font-semibold text-primary transition hover:text-primary-dark disabled:opacity-50"
+                      disabled={resendMut.isPending}
+                      onClick={() => resendMut.mutate(invite.id)}
+                    >
+                      Reenviar
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </SectionCard>
+      </div>
     </div>
   );
 }

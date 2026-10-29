@@ -51,10 +51,10 @@ function CareHubInner() {
             <Link
               key={card.href}
               href={withEmbed(`${base}/${card.href}`, embed)}
-              className="rounded-2xl border border-line bg-card p-5 shadow-[var(--shadow-card)] transition hover:border-primary/50"
+              className="rounded-[1.25rem] border border-line/80 bg-card p-5 shadow-[var(--shadow-soft)] transition duration-200 hover:border-primary/30 hover:shadow-[var(--shadow-card)]"
             >
-              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary-soft text-primary">
-                <Icon size={20} />
+              <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-soft text-primary">
+                <Icon size={20} strokeWidth={1.75} />
               </span>
               <h2 className="mt-3 font-display text-lg font-semibold text-text-strong">
                 {card.title}

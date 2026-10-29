@@ -12,7 +12,6 @@ import {
   Line,
   LineChart,
   ReferenceLine,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
@@ -21,6 +20,7 @@ import {
 import { ChartPanel } from "@/components/analytics/ChartPanel";
 import {
   Button,
+  ChartBox,
   ChartLegend,
   ChipSelect,
   EmptyState,
@@ -29,9 +29,19 @@ import {
   MetricCard,
   SectionCard,
   SegmentedControl,
+  chartFillStyle,
 } from "@/components/ui";
-import { beforeAfterMean, fieldSeriesLabel, rateInsight, trendInsight } from "@/lib/analytics-insights";
-import { getInsights, listAdministrations, listMedications } from "@/lib/api/clinical";
+import {
+  beforeAfterMean,
+  fieldSeriesLabel,
+  rateInsight,
+  trendInsight,
+} from "@/lib/analytics-insights";
+import {
+  getInsights,
+  listAdministrations,
+  listMedications,
+} from "@/lib/api/clinical";
 import { authErrorMessage } from "@/lib/api/client";
 import {
   getMedicationTimeline,
@@ -50,6 +60,7 @@ function initialTab(raw: string | null): Tab {
 
 const CHART_COLORS = ["#0B4F56", "#1A9B86", "#B53A3D", "#C9852A", "#6B7C80"];
 const GRID = "#e0ddd3";
+const AXIS_TICK = { fontSize: 10, fill: "#6B7C80" } as const;
 
 function daysAgoIso(days: number) {
   const d = new Date();
@@ -73,7 +84,9 @@ function AnalysisPageContent() {
   const searchParams = useSearchParams();
   const patientId = params.id;
   const session = useAuthStore((s) => s.session);
-  const [tab, setTab] = useState<Tab>(() => initialTab(searchParams.get("view")));
+  const [tab, setTab] = useState<Tab>(() =>
+    initialTab(searchParams.get("view")),
+  );
   const [period, setPeriod] = useState<Period>("30");
   const [customFrom, setCustomFrom] = useState(daysAgoIso(30));
   const [customTo, setCustomTo] = useState(todayIso());
@@ -122,19 +135,24 @@ function AnalysisPageContent() {
   const fieldOptions = useMemo(() => {
     const fields = data?.fields ?? [];
     return fields.filter(
-      (f) => f.fieldType === "LIKERT" || f.fieldType === "NUMBER" || f.fieldType === "SCALE",
+      (f) =>
+        f.fieldType === "LIKERT" ||
+        f.fieldType === "NUMBER" ||
+        f.fieldType === "SCALE",
     );
   }, [data?.fields]);
 
   const activeFieldCodes =
     selectedFields ?? fieldOptions.slice(0, 3).map((f) => f.fieldCode);
   const activeMedIds =
-    selectedMeds ?? (data?.medications ?? []).slice(0, 3).map((m) => m.medicationId);
+    selectedMeds ??
+    (data?.medications ?? []).slice(0, 3).map((m) => m.medicationId);
 
   const compareFieldCodes =
     compareFields ?? fieldOptions.slice(0, 2).map((f) => f.fieldCode);
   const compareMedIds =
-    compareMeds ?? (data?.medications ?? []).slice(0, 2).map((m) => m.medicationId);
+    compareMeds ??
+    (data?.medications ?? []).slice(0, 2).map((m) => m.medicationId);
 
   const lineFields: AnalyticsFieldMeta[] = fieldOptions.filter((f) =>
     activeFieldCodes.includes(f.fieldCode),
@@ -184,7 +202,9 @@ function AnalysisPageContent() {
       row.atrasado += f.late;
       byDate.set(f.date, row);
     }
-    return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+    return Array.from(byDate.values()).sort((a, b) =>
+      a.date.localeCompare(b.date),
+    );
   }, [data]);
 
   const freqInsights = useMemo(() => {
@@ -206,10 +226,18 @@ function AnalysisPageContent() {
 
   const medChart = useMemo(() => {
     if (!data) return [];
-    const meds = data.medications.filter((m) => activeMedIds.includes(m.medicationId));
+    const meds = data.medications.filter((m) =>
+      activeMedIds.includes(m.medicationId),
+    );
     const byDate = new Map<
       string,
-      { date: string; conforme: number; pulada: number; diferente: number; avulsa: number }
+      {
+        date: string;
+        conforme: number;
+        pulada: number;
+        diferente: number;
+        avulsa: number;
+      }
     >();
     for (const med of meds) {
       for (const day of med.byDay) {
@@ -227,11 +255,15 @@ function AnalysisPageContent() {
         byDate.set(day.date, row);
       }
     }
-    return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+    return Array.from(byDate.values()).sort((a, b) =>
+      a.date.localeCompare(b.date),
+    );
   }, [data, activeMedIds]);
 
   const medInsights = useMemo(() => {
-    const meds = (data?.medications ?? []).filter((m) => activeMedIds.includes(m.medicationId));
+    const meds = (data?.medications ?? []).filter((m) =>
+      activeMedIds.includes(m.medicationId),
+    );
     const totals = meds.reduce(
       (acc, m) => {
         acc.ok += m.asPlanned;
@@ -251,12 +283,18 @@ function AnalysisPageContent() {
     if (!data) return [];
     const byDate = new Map<string, Record<string, number | string>>();
     for (const point of data.series) {
-      if (!compareFieldCodes.includes(point.fieldCode) || point.valueNumber == null) continue;
+      if (
+        !compareFieldCodes.includes(point.fieldCode) ||
+        point.valueNumber == null
+      )
+        continue;
       const row = byDate.get(point.at) ?? { date: point.at };
       row[point.fieldCode] = point.valueNumber;
       byDate.set(point.at, row);
     }
-    for (const med of data.medications.filter((m) => compareMedIds.includes(m.medicationId))) {
+    for (const med of data.medications.filter((m) =>
+      compareMedIds.includes(m.medicationId),
+    )) {
       for (const day of med.byDay) {
         const row = byDate.get(day.date) ?? { date: day.date };
         const key = `med_${med.medicationId}`;
@@ -289,7 +327,8 @@ function AnalysisPageContent() {
         if (!med || !cut || cut < from || cut > to) continue;
         const ba = beforeAfterMean(pts, cut);
         if (!ba) continue;
-        const tone = ba.deltaPct > 2 ? "up" : ba.deltaPct < -2 ? "down" : "flat";
+        const tone =
+          ba.deltaPct > 2 ? "up" : ba.deltaPct < -2 ? "down" : "flat";
         results.push({
           key: `${fieldCode}-${medId}`,
           text: `Após ${med.name}: ${fieldSeriesLabel(meta)} ${ba.before} → ${ba.after} (${ba.deltaPct > 0 ? "+" : ""}${ba.deltaPct}%)`,
@@ -298,10 +337,20 @@ function AnalysisPageContent() {
       }
     }
     return results;
-  }, [compareFieldCodes, compareMedIds, data, fieldOptions, from, medsQuery.data, to]);
+  }, [
+    compareFieldCodes,
+    compareMedIds,
+    data,
+    fieldOptions,
+    from,
+    medsQuery.data,
+    to,
+  ]);
 
   const timelineEvents = timelineQuery.data?.events ?? [];
-  const compareFieldMetas = fieldOptions.filter((f) => compareFieldCodes.includes(f.fieldCode));
+  const compareFieldMetas = fieldOptions.filter((f) =>
+    compareFieldCodes.includes(f.fieldCode),
+  );
   const compareMedMetas = (data?.medications ?? []).filter((m) =>
     compareMedIds.includes(m.medicationId),
   );
@@ -314,26 +363,30 @@ function AnalysisPageContent() {
 
   const diaryHistoryRows = useMemo(() => {
     return (data?.series ?? [])
-      .filter((p) => activeFieldCodes.includes(p.fieldCode) && p.valueNumber != null)
+      .filter(
+        (p) => activeFieldCodes.includes(p.fieldCode) && p.valueNumber != null,
+      )
       .sort((a, b) => b.at.localeCompare(a.at))
       .slice(0, 50);
   }, [data, activeFieldCodes]);
 
   const periodBar = (
-    <div className="flex flex-wrap items-center gap-3">
+    <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
       <SegmentedControl
+        className="w-full sm:w-auto"
+        variant="emphasis"
         value={period}
         onChange={setPeriod}
         options={[
-          { value: "7", label: "7 dias" },
-          { value: "30", label: "30 dias" },
-          { value: "90", label: "90 dias" },
-          { value: "custom", label: "Personalizado" },
+          { value: "7", label: "7d" },
+          { value: "30", label: "30d" },
+          { value: "90", label: "90d" },
+          { value: "custom", label: "Custom" },
         ]}
       />
       {period === "custom" ? (
-        <div className="flex flex-wrap gap-2">
-          <div className="w-40">
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+          <div className="min-w-0 sm:w-40">
             <Field
               label="De"
               type="date"
@@ -341,7 +394,7 @@ function AnalysisPageContent() {
               onChange={(e) => setCustomFrom(e.target.value)}
             />
           </div>
-          <div className="w-40">
+          <div className="min-w-0 sm:w-40">
             <Field
               label="Até"
               type="date"
@@ -360,7 +413,10 @@ function AnalysisPageContent() {
 
   const insightOutcomeChart =
     insights?.byOutcome.map((o) => ({
-      name: o.outcomeName.length > 18 ? `${o.outcomeName.slice(0, 16)}…` : o.outcomeName,
+      name:
+        o.outcomeName.length > 18
+          ? `${o.outcomeName.slice(0, 16)}…`
+          : o.outcomeName,
       completo: o.completeCount,
       parcial: o.partialCount,
       atrasado: o.lateCount,
@@ -376,17 +432,23 @@ function AnalysisPageContent() {
     : [];
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="font-display text-2xl font-semibold text-text-strong">Análises</h2>
+    <div className="min-w-0 space-y-5 overflow-x-hidden">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="font-display text-2xl font-semibold text-text-strong">
+            Análises
+          </h2>
           <p className="mt-1 text-sm text-muted">
             Séries, indicadores resumidos e comparação — tudo nesta ficha.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {tab === "insights" ? (
-            <Button type="button" variant="accent" onClick={() => window.print()}>
+            <Button
+              type="button"
+              variant="accent"
+              onClick={() => window.print()}
+            >
               Imprimir / PDF
             </Button>
           ) : null}
@@ -403,7 +465,7 @@ function AnalysisPageContent() {
         value={tab}
         onChange={setTab}
         options={[
-          { value: "overview", label: "Visão geral" },
+          { value: "overview", label: "Geral" },
           { value: "insights", label: "Insights" },
           { value: "compare", label: "Comparar" },
         ]}
@@ -412,531 +474,766 @@ function AnalysisPageContent() {
       <SectionCard>{periodBar}</SectionCard>
 
       <div key={tab} className="panel-fade-in space-y-5">
-      {tab === "insights" ? (
-        <>
-          <ErrorText>{insightsQuery.error ? authErrorMessage(insightsQuery.error) : null}</ErrorText>
-          {insightsQuery.isLoading ? (
-            <p className="text-sm text-muted">Calculando indicadores…</p>
-          ) : !insights ? (
-            <EmptyState>Sem dados de insights.</EmptyState>
-          ) : (
-            <div className="space-y-5 print:space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <MetricCard
-                  label="Conclusão do diário"
-                  value={`${Math.round(insights.diary.completionRate * 100)}%`}
-                />
-                <MetricCard label="Completos" value={insights.diary.complete} />
-                <MetricCard
-                  label="Crises"
-                  value={insights.crisisCount}
-                  tone={insights.crisisCount > 0 ? "danger" : "default"}
-                />
-                <MetricCard label="Intercorrências" value={insights.intercurrenceCount} />
-              </div>
+        {tab === "insights" ? (
+          <>
+            <ErrorText>
+              {insightsQuery.error
+                ? authErrorMessage(insightsQuery.error)
+                : null}
+            </ErrorText>
+            {insightsQuery.isLoading ? (
+              <p className="text-sm text-muted">Calculando indicadores…</p>
+            ) : !insights ? (
+              <EmptyState>Sem dados de insights.</EmptyState>
+            ) : (
+              <div className="space-y-5 print:space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <MetricCard
+                    label="Conclusão do diário"
+                    value={`${Math.round(insights.diary.completionRate * 100)}%`}
+                  />
+                  <MetricCard
+                    label="Completos"
+                    value={insights.diary.complete}
+                  />
+                  <MetricCard
+                    label="Crises"
+                    value={insights.crisisCount}
+                    tone={insights.crisisCount > 0 ? "danger" : "default"}
+                  />
+                  <MetricCard
+                    label="Intercorrências"
+                    value={insights.intercurrenceCount}
+                  />
+                </div>
 
-              <SectionCard title="Frequência por desfecho">
-                {insightOutcomeChart.length === 0 ? (
-                  <EmptyState>Sem ciclos no período.</EmptyState>
-                ) : (
-                  <div className="h-72 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={insightOutcomeChart}>
+                <SectionCard title="Frequência por desfecho">
+                  {insightOutcomeChart.length === 0 ? (
+                    <EmptyState>Sem ciclos no período.</EmptyState>
+                  ) : (
+                    <ChartBox heightClass="h-64 sm:h-72">
+                      <BarChart
+                        responsive
+                        data={insightOutcomeChart}
+                        margin={{ top: 8, right: 8, left: -8, bottom: 8 }}
+                        style={chartFillStyle}
+                      >
                         <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                        <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#6B7C80" }} />
+                        <XAxis
+                          dataKey="name"
+                          tick={AXIS_TICK}
+                          interval={0}
+                          angle={-20}
+                          textAnchor="end"
+                          height={56}
+                        />
+                        <YAxis
+                          allowDecimals={false}
+                          tick={AXIS_TICK}
+                          width={36}
+                        />
                         <Tooltip />
-                        <Legend />
+                        <Legend wrapperStyle={{ fontSize: 12 }} />
                         <Bar dataKey="completo" fill="#0B4F56" radius={4} />
                         <Bar dataKey="parcial" fill="#6B7C80" radius={4} />
                         <Bar dataKey="atrasado" fill="#B53A3D" radius={4} />
                       </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </SectionCard>
+                    </ChartBox>
+                  )}
+                </SectionCard>
 
-              <SectionCard
-                title="Adesão à medicação"
-                description={`Prescrições ativas: ${insights.medicationAdherence.activePrescriptions}`}
-              >
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={insightMedChart}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                      <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                      <Tooltip />
-                      <Bar dataKey="value" fill="#1A9B86" radius={4} name="Registros" />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </SectionCard>
-            </div>
-          )}
-        </>
-      ) : (
-        <>
-      <ErrorText>{query.error ? authErrorMessage(query.error) : null}</ErrorText>
-      {query.isLoading ? (
-        <p className="text-sm text-muted">Carregando séries…</p>
-      ) : !data ? (
-        <EmptyState>Sem dados de análise.</EmptyState>
-      ) : tab === "overview" ? (
-        <>
-          <ChartPanel
-            title="Campos do diário"
-            description="Séries numéricas do diário no período."
-            insights={diaryInsights}
-            toolbar={
-              fieldOptions.length ? (
-                <ChipSelect
-                  title="Campos do diário"
-                  colors={CHART_COLORS}
-                  options={fieldOptions.map((f) => ({
-                    id: f.fieldCode,
-                    label: fieldSeriesLabel(f),
-                  }))}
-                  values={activeFieldCodes}
-                  onChange={(next) => setSelectedFields(next)}
-                />
-              ) : undefined
-            }
-            detailFilters={
-              fieldOptions.length ? (
-                <ChipSelect
-                  title="Campos do diário"
-                  colors={CHART_COLORS}
-                  options={fieldOptions.map((f) => ({
-                    id: f.fieldCode,
-                    label: fieldSeriesLabel(f),
-                  }))}
-                  values={activeFieldCodes}
-                  onChange={(next) => setSelectedFields(next)}
-                />
-              ) : null
-            }
-            detailLegend={
-              <ChartLegend
-                items={lineFields.map((f, i) => ({
-                  id: f.fieldCode,
-                  label: fieldSeriesLabel(f),
-                  color: CHART_COLORS[i % CHART_COLORS.length],
-                }))}
-              />
-            }
-            detailHistory={
-              <div>
-                <h4 className="mb-2 text-sm font-semibold text-text-strong">Histórico (amostra)</h4>
-                {diaryHistoryRows.length === 0 ? (
-                  <EmptyState>Sem pontos.</EmptyState>
-                ) : (
-                  <div className="overflow-x-auto rounded-2xl border border-line">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-soft text-xs uppercase text-muted">
-                        <tr>
-                          <th className="px-3 py-2">Data</th>
-                          <th className="px-3 py-2">Campo</th>
-                          <th className="px-3 py-2">Valor</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {diaryHistoryRows.map((row) => (
-                          <tr key={`${row.cycleId}-${row.fieldCode}`} className="border-t border-line">
-                            <td className="px-3 py-2 font-mono text-xs">{row.at}</td>
-                            <td className="px-3 py-2">{row.outcomeName} · {row.fieldLabel}</td>
-                            <td className="px-3 py-2 font-semibold">{row.valueNumber}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            }
-            detailChart={
-              chartSeries.length === 0 || lineFields.length === 0 ? (
-                <EmptyState>Sem pontos no período.</EmptyState>
-              ) : (
-                <div className="h-96 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={chartSeries}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                      <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                      <Tooltip />
-                      {lineFields.map((f, i) => (
-                        <Line
-                          key={f.fieldCode}
-                          type="monotone"
-                          dataKey={f.fieldCode}
-                          name={fieldSeriesLabel(f)}
-                          stroke={CHART_COLORS[i % CHART_COLORS.length]}
-                          strokeWidth={2}
-                          dot={{ r: 3 }}
-                        />
-                      ))}
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              )
-            }
-          >
-            {fieldOptions.length === 0 ? (
-              <EmptyState>Nenhum campo numérico no período.</EmptyState>
-            ) : chartSeries.length === 0 || lineFields.length === 0 ? (
-              <EmptyState>Sem pontos no período selecionado.</EmptyState>
-            ) : (
-              <div className="flex flex-col gap-4 md:flex-row">
-                <div className="h-72 min-w-0 flex-1 sm:h-80">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={chartSeries}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                      <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                      <Tooltip />
-                      {lineFields.map((f, i) => (
-                        <Line
-                          key={f.fieldCode}
-                          type="monotone"
-                          dataKey={f.fieldCode}
-                          name={fieldSeriesLabel(f)}
-                          stroke={CHART_COLORS[i % CHART_COLORS.length]}
-                          strokeWidth={2}
-                          dot={{ r: 3 }}
-                        />
-                      ))}
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-                <ChartLegend
-                  items={lineFields.map((f, i) => ({
-                    id: f.fieldCode,
-                    label: fieldSeriesLabel(f),
-                    color: CHART_COLORS[i % CHART_COLORS.length],
-                  }))}
-                />
-              </div>
-            )}
-          </ChartPanel>
-
-          <ChartPanel
-            title="Frequência de preenchimento"
-            description="Ciclos completos, parciais e atrasados por dia."
-            insights={freqInsights}
-            detailChart={
-              freqChart.length === 0 ? (
-                <EmptyState>Sem ciclos no período.</EmptyState>
-              ) : (
-                <div className="h-96 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={freqChart}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                      <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                      <Tooltip />
-                      <Legend />
-                      <Bar dataKey="completo" fill="#0B4F56" radius={4} stackId="a" />
-                      <Bar dataKey="parcial" fill="#6B7C80" radius={4} stackId="a" />
-                      <Bar dataKey="atrasado" fill="#B53A3D" radius={4} stackId="a" />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              )
-            }
-          >
-            {freqChart.length === 0 ? (
-              <EmptyState>Sem ciclos no período.</EmptyState>
-            ) : (
-              <div className="h-64 w-full sm:h-72">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={freqChart}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                    <Tooltip />
-                    <Legend />
-                    <Bar dataKey="completo" fill="#0B4F56" radius={4} stackId="a" />
-                    <Bar dataKey="parcial" fill="#6B7C80" radius={4} stackId="a" />
-                    <Bar dataKey="atrasado" fill="#B53A3D" radius={4} stackId="a" />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </ChartPanel>
-
-          <ChartPanel
-            title="Adesão à medicação"
-            description="Conforme, pulada, diferente e avulsa no período."
-            insights={medInsights}
-            toolbar={
-              data.medications.length ? (
-                <ChipSelect
-                  title="Medicações"
-                  options={data.medications.map((m) => ({
-                    id: m.medicationId,
-                    label: m.name,
-                  }))}
-                  values={activeMedIds}
-                  onChange={(next) => setSelectedMeds(next)}
-                />
-              ) : undefined
-            }
-            detailFilters={
-              data.medications.length ? (
-                <ChipSelect
-                  title="Medicações"
-                  options={data.medications.map((m) => ({
-                    id: m.medicationId,
-                    label: m.name,
-                  }))}
-                  values={activeMedIds}
-                  onChange={(next) => setSelectedMeds(next)}
-                />
-              ) : null
-            }
-            detailHistory={
-              <div>
-                <h4 className="mb-2 text-sm font-semibold text-text-strong">
-                  Administrações (lado a lado)
-                </h4>
-                {adminRows.length === 0 ? (
-                  <EmptyState>Sem administrações no filtro.</EmptyState>
-                ) : (
-                  <div className="overflow-x-auto rounded-2xl border border-line">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-soft text-xs uppercase text-muted">
-                        <tr>
-                          <th className="px-3 py-2">Quando</th>
-                          <th className="px-3 py-2">Medicação</th>
-                          <th className="px-3 py-2">Status</th>
-                          <th className="px-3 py-2">Dose</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {adminRows.map((row) => (
-                          <tr key={row.id} className="border-t border-line">
-                            <td className="px-3 py-2 font-mono text-xs">
-                              {new Date(row.administeredAt).toLocaleString("pt-BR")}
-                            </td>
-                            <td className="px-3 py-2">{row.medicationName ?? "—"}</td>
-                            <td className="px-3 py-2">{row.status}</td>
-                            <td className="px-3 py-2 text-muted">
-                              {row.actualDose || row.medicationDose || "—"}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            }
-            detailChart={
-              data.medications.length === 0 || medChart.length === 0 ? (
-                <EmptyState>Selecione ao menos uma medicação.</EmptyState>
-              ) : (
-                <div className="h-96 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={medChart}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                      <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                      <Tooltip />
-                      <Legend />
-                      <Bar dataKey="conforme" fill="#1A9B86" stackId="m" radius={4} />
-                      <Bar dataKey="pulada" fill="#B53A3D" stackId="m" radius={4} />
-                      <Bar dataKey="diferente" fill="#C9852A" stackId="m" radius={4} />
-                      <Bar dataKey="avulsa" fill="#6B7C80" stackId="m" radius={4} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              )
-            }
-          >
-            {data.medications.length === 0 ? (
-              <EmptyState>Sem registros de medicação no período.</EmptyState>
-            ) : medChart.length === 0 ? (
-              <EmptyState>Selecione ao menos uma medicação.</EmptyState>
-            ) : (
-              <div className="h-64 w-full sm:h-72">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={medChart}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                    <Tooltip />
-                    <Legend />
-                    <Bar dataKey="conforme" fill="#1A9B86" stackId="m" radius={4} />
-                    <Bar dataKey="pulada" fill="#B53A3D" stackId="m" radius={4} />
-                    <Bar dataKey="diferente" fill="#C9852A" stackId="m" radius={4} />
-                    <Bar dataKey="avulsa" fill="#6B7C80" stackId="m" radius={4} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </ChartPanel>
-        </>
-      ) : (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
-          <div className="space-y-4">
-            <SectionCard
-              title="Comparar medicação × desfechos"
-              description="Overlay de séries com marcadores de prescrição e resumo antes/depois."
-              actions={
-                <label className="flex items-center gap-2 text-sm font-semibold text-text-strong">
-                  <input
-                    type="checkbox"
-                    className="accent-primary"
-                    checked={showTimeline}
-                    onChange={(e) => setShowTimeline(e.target.checked)}
-                  />
-                  Linha do tempo
-                </label>
-              }
-            >
-              <div className="mb-4 space-y-3">
-                {fieldOptions.length ? (
-                  <ChipSelect
-                    title="Desfechos"
-                    colors={CHART_COLORS}
-                    options={fieldOptions.map((f) => ({
-                      id: f.fieldCode,
-                      label: fieldSeriesLabel(f),
-                    }))}
-                    values={compareFieldCodes}
-                    onChange={(next) => setCompareFields(next.slice(0, 3))}
-                  />
-                ) : null}
-                {data.medications.length ? (
-                  <ChipSelect
-                    title="Medicações"
-                    options={data.medications.map((m) => ({
-                      id: m.medicationId,
-                      label: m.name,
-                    }))}
-                    values={compareMedIds}
-                    onChange={(next) => setCompareMeds(next.slice(0, 3))}
-                  />
-                ) : null}
-              </div>
-
-              {compareSummaries.length > 0 ? (
-                <div className="mb-4 flex flex-wrap gap-2">
-                  {compareSummaries.map((s) => (
-                    <span
-                      key={s.key}
-                      className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                        s.tone === "up"
-                          ? "bg-success-soft text-success"
-                          : s.tone === "down"
-                            ? "bg-danger-soft text-danger"
-                            : "bg-soft text-muted"
-                      }`}
+                <SectionCard
+                  title="Adesão à medicação"
+                  description={`Prescrições ativas: ${insights.medicationAdherence.activePrescriptions}`}
+                >
+                  <ChartBox heightClass="h-56 sm:h-64">
+                    <BarChart
+                      responsive
+                      data={insightMedChart}
+                      margin={{ top: 8, right: 8, left: -8, bottom: 0 }}
+                      style={chartFillStyle}
                     >
-                      {s.text}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <p className="mb-4 text-sm text-muted">
-                  Resumos antes/depois aparecem quando a data de início da medicação cai no período.
-                </p>
-              )}
-
-              {compareOverlay.length === 0 ? (
-                <EmptyState>Selecione desfechos e medicações com dados no período.</EmptyState>
-              ) : (
-                <div className="h-80 w-full sm:h-96">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={compareOverlay}>
                       <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                      <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#6B7C80" }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#6B7C80" }} />
+                      <XAxis dataKey="name" tick={AXIS_TICK} />
+                      <YAxis
+                        allowDecimals={false}
+                        tick={AXIS_TICK}
+                        width={36}
+                      />
                       <Tooltip />
-                      <Legend />
-                      {compareFieldMetas.map((f, i) => (
-                        <Line
-                          key={f.fieldCode}
-                          type="monotone"
-                          dataKey={f.fieldCode}
-                          name={fieldSeriesLabel(f)}
-                          stroke={CHART_COLORS[i % CHART_COLORS.length]}
-                          strokeWidth={2}
-                          dot={{ r: 2 }}
-                        />
-                      ))}
-                      {compareMedMetas.map((m, i) => (
-                        <Line
-                          key={m.medicationId}
-                          type="monotone"
-                          dataKey={`med_${m.medicationId}`}
-                          name={`${m.name} (conforme)`}
-                          stroke={CHART_COLORS[(i + 3) % CHART_COLORS.length]}
-                          strokeDasharray="4 4"
-                          strokeWidth={2}
-                          dot={false}
-                        />
-                      ))}
-                      {showTimeline
-                        ? timelineEvents
-                            .filter((e) => compareMedIds.includes(e.medicationId))
-                            .map((e) => (
-                              <ReferenceLine
-                                key={`${e.medicationId}-${e.at}-${e.kind}`}
-                                x={e.at.slice(0, 10)}
-                                stroke="#C9852A"
-                                strokeDasharray="3 3"
-                                label={{
-                                  value: e.name.slice(0, 8),
-                                  position: "insideTopRight",
-                                  fontSize: 10,
-                                  fill: "#6B7C80",
-                                }}
-                              />
-                            ))
-                        : null}
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </SectionCard>
-          </div>
-
-          <SectionCard title="Linha do tempo">
-            {!showTimeline ? (
-              <p className="text-sm text-muted">Ative o toggle para ver eventos de medicação.</p>
-            ) : timelineQuery.isLoading ? (
-              <p className="text-sm text-muted">Carregando…</p>
-            ) : timelineEvents.length === 0 ? (
-              <EmptyState>Sem eventos de medicação no período.</EmptyState>
-            ) : (
-              <ol className="space-y-3">
-                {timelineEvents.map((ev) => (
-                  <li
-                    key={`${ev.medicationId}-${ev.at}-${ev.kind}-${ev.summary}`}
-                    className="rounded-2xl border border-line bg-soft/40 px-3 py-2 text-sm"
-                  >
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-                      {kindLabel(ev.kind)} · {new Date(ev.at).toLocaleDateString("pt-BR")}
-                    </p>
-                    <p className="mt-1 font-semibold text-text-strong">{ev.name}</p>
-                    <p className="mt-0.5 text-xs text-muted">{ev.summary}</p>
-                    {ev.dose || ev.previousDose ? (
-                      <p className="mt-1 text-xs text-muted">
-                        {ev.previousDose ? `${ev.previousDose} → ` : ""}
-                        {ev.dose ?? "—"}
-                      </p>
-                    ) : null}
-                  </li>
-                ))}
-              </ol>
+                      <Bar
+                        dataKey="value"
+                        fill="#1A9B86"
+                        radius={4}
+                        name="Registros"
+                      />
+                    </BarChart>
+                  </ChartBox>
+                </SectionCard>
+              </div>
             )}
-          </SectionCard>
-        </div>
-      )}
-        </>
-      )}
+          </>
+        ) : (
+          <>
+            <ErrorText>
+              {query.error ? authErrorMessage(query.error) : null}
+            </ErrorText>
+            {query.isLoading ? (
+              <p className="text-sm text-muted">Carregando séries…</p>
+            ) : !data ? (
+              <EmptyState>Sem dados de análise.</EmptyState>
+            ) : tab === "overview" ? (
+              <>
+                <ChartPanel
+                  title="Campos do diário"
+                  description="Séries numéricas do diário no período."
+                  insights={diaryInsights}
+                  toolbar={
+                    fieldOptions.length ? (
+                      <ChipSelect
+                        title="Campos do diário"
+                        colors={CHART_COLORS}
+                        options={fieldOptions.map((f) => ({
+                          id: f.fieldCode,
+                          label: fieldSeriesLabel(f),
+                        }))}
+                        values={activeFieldCodes}
+                        onChange={(next) => setSelectedFields(next)}
+                      />
+                    ) : undefined
+                  }
+                  detailFilters={
+                    fieldOptions.length ? (
+                      <ChipSelect
+                        title="Campos do diário"
+                        colors={CHART_COLORS}
+                        options={fieldOptions.map((f) => ({
+                          id: f.fieldCode,
+                          label: fieldSeriesLabel(f),
+                        }))}
+                        values={activeFieldCodes}
+                        onChange={(next) => setSelectedFields(next)}
+                      />
+                    ) : null
+                  }
+                  detailLegend={
+                    <ChartLegend
+                      items={lineFields.map((f, i) => ({
+                        id: f.fieldCode,
+                        label: fieldSeriesLabel(f),
+                        color: CHART_COLORS[i % CHART_COLORS.length],
+                      }))}
+                    />
+                  }
+                  detailHistory={
+                    <div>
+                      <h4 className="mb-2 text-sm font-semibold text-text-strong">
+                        Histórico (amostra)
+                      </h4>
+                      {diaryHistoryRows.length === 0 ? (
+                        <EmptyState>Sem pontos.</EmptyState>
+                      ) : (
+                        <div className="overflow-x-auto rounded-2xl border border-line">
+                          <table className="w-full text-left text-sm">
+                            <thead className="bg-soft text-xs uppercase text-muted">
+                              <tr>
+                                <th className="px-3 py-2">Data</th>
+                                <th className="px-3 py-2">Campo</th>
+                                <th className="px-3 py-2">Valor</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {diaryHistoryRows.map((row) => (
+                                <tr
+                                  key={`${row.cycleId}-${row.fieldCode}`}
+                                  className="border-t border-line"
+                                >
+                                  <td className="px-3 py-2 font-mono text-xs">
+                                    {row.at}
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    {row.outcomeName} · {row.fieldLabel}
+                                  </td>
+                                  <td className="px-3 py-2 font-semibold">
+                                    {row.valueNumber}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  }
+                  detailChart={
+                    chartSeries.length === 0 || lineFields.length === 0 ? (
+                      <EmptyState>Sem pontos no período.</EmptyState>
+                    ) : (
+                      <ChartBox heightClass="h-72 sm:h-96">
+                        <LineChart
+                          responsive
+                          data={chartSeries}
+                          margin={{ top: 8, right: 8, left: -8, bottom: 8 }}
+                          style={chartFillStyle}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
+                          <XAxis
+                            dataKey="date"
+                            tick={AXIS_TICK}
+                            interval="preserveStartEnd"
+                            minTickGap={28}
+                          />
+                          <YAxis
+                            allowDecimals={false}
+                            tick={AXIS_TICK}
+                            width={36}
+                          />
+                          <Tooltip />
+                          {lineFields.map((f, i) => (
+                            <Line
+                              key={f.fieldCode}
+                              type="monotone"
+                              dataKey={f.fieldCode}
+                              name={fieldSeriesLabel(f)}
+                              stroke={CHART_COLORS[i % CHART_COLORS.length]}
+                              strokeWidth={2}
+                              dot={{ r: 2 }}
+                            />
+                          ))}
+                        </LineChart>
+                      </ChartBox>
+                    )
+                  }
+                >
+                  {fieldOptions.length === 0 ? (
+                    <EmptyState>Nenhum campo numérico no período.</EmptyState>
+                  ) : chartSeries.length === 0 || lineFields.length === 0 ? (
+                    <EmptyState>Sem pontos no período selecionado.</EmptyState>
+                  ) : (
+                    <div className="flex min-w-0 flex-col gap-4 md:flex-row">
+                      <ChartBox
+                        heightClass="h-64 sm:h-72 md:h-80"
+                        className="min-w-0 flex-1"
+                      >
+                        <LineChart
+                          responsive
+                          data={chartSeries}
+                          margin={{ top: 8, right: 4, left: -12, bottom: 4 }}
+                          style={chartFillStyle}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
+                          <XAxis
+                            dataKey="date"
+                            tick={AXIS_TICK}
+                            interval="preserveStartEnd"
+                            minTickGap={28}
+                          />
+                          <YAxis
+                            allowDecimals={false}
+                            tick={AXIS_TICK}
+                            width={32}
+                          />
+                          <Tooltip />
+                          {lineFields.map((f, i) => (
+                            <Line
+                              key={f.fieldCode}
+                              type="monotone"
+                              dataKey={f.fieldCode}
+                              name={fieldSeriesLabel(f)}
+                              stroke={CHART_COLORS[i % CHART_COLORS.length]}
+                              strokeWidth={2}
+                              dot={{ r: 2 }}
+                            />
+                          ))}
+                        </LineChart>
+                      </ChartBox>
+                      <ChartLegend
+                        items={lineFields.map((f, i) => ({
+                          id: f.fieldCode,
+                          label: fieldSeriesLabel(f),
+                          color: CHART_COLORS[i % CHART_COLORS.length],
+                        }))}
+                      />
+                    </div>
+                  )}
+                </ChartPanel>
+
+                <ChartPanel
+                  title="Frequência de preenchimento"
+                  description="Ciclos completos, parciais e atrasados por dia."
+                  insights={freqInsights}
+                  detailChart={
+                    freqChart.length === 0 ? (
+                      <EmptyState>Sem ciclos no período.</EmptyState>
+                    ) : (
+                      <ChartBox heightClass="h-72 sm:h-96">
+                        <BarChart
+                          responsive
+                          data={freqChart}
+                          margin={{ top: 8, right: 8, left: -8, bottom: 4 }}
+                          style={chartFillStyle}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
+                          <XAxis
+                            dataKey="date"
+                            tick={AXIS_TICK}
+                            interval="preserveStartEnd"
+                            minTickGap={28}
+                          />
+                          <YAxis
+                            allowDecimals={false}
+                            tick={AXIS_TICK}
+                            width={36}
+                          />
+                          <Tooltip />
+                          <Legend wrapperStyle={{ fontSize: 12 }} />
+                          <Bar
+                            dataKey="completo"
+                            fill="#0B4F56"
+                            radius={4}
+                            stackId="a"
+                          />
+                          <Bar
+                            dataKey="parcial"
+                            fill="#6B7C80"
+                            radius={4}
+                            stackId="a"
+                          />
+                          <Bar
+                            dataKey="atrasado"
+                            fill="#B53A3D"
+                            radius={4}
+                            stackId="a"
+                          />
+                        </BarChart>
+                      </ChartBox>
+                    )
+                  }
+                >
+                  {freqChart.length === 0 ? (
+                    <EmptyState>Sem ciclos no período.</EmptyState>
+                  ) : (
+                    <ChartBox heightClass="h-56 sm:h-72">
+                      <BarChart
+                        responsive
+                        data={freqChart}
+                        margin={{ top: 8, right: 4, left: -12, bottom: 0 }}
+                        style={chartFillStyle}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
+                        <XAxis
+                          dataKey="date"
+                          tick={AXIS_TICK}
+                          interval="preserveStartEnd"
+                          minTickGap={28}
+                        />
+                        <YAxis
+                          allowDecimals={false}
+                          tick={AXIS_TICK}
+                          width={32}
+                        />
+                        <Tooltip />
+                        <Legend wrapperStyle={{ fontSize: 12 }} />
+                        <Bar
+                          dataKey="completo"
+                          fill="#0B4F56"
+                          radius={4}
+                          stackId="a"
+                        />
+                        <Bar
+                          dataKey="parcial"
+                          fill="#6B7C80"
+                          radius={4}
+                          stackId="a"
+                        />
+                        <Bar
+                          dataKey="atrasado"
+                          fill="#B53A3D"
+                          radius={4}
+                          stackId="a"
+                        />
+                      </BarChart>
+                    </ChartBox>
+                  )}
+                </ChartPanel>
+
+                <ChartPanel
+                  title="Adesão à medicação"
+                  description="Conforme, pulada, diferente e avulsa no período."
+                  insights={medInsights}
+                  toolbar={
+                    data.medications.length ? (
+                      <ChipSelect
+                        title="Medicações"
+                        options={data.medications.map((m) => ({
+                          id: m.medicationId,
+                          label: m.name,
+                        }))}
+                        values={activeMedIds}
+                        onChange={(next) => setSelectedMeds(next)}
+                      />
+                    ) : undefined
+                  }
+                  detailFilters={
+                    data.medications.length ? (
+                      <ChipSelect
+                        title="Medicações"
+                        options={data.medications.map((m) => ({
+                          id: m.medicationId,
+                          label: m.name,
+                        }))}
+                        values={activeMedIds}
+                        onChange={(next) => setSelectedMeds(next)}
+                      />
+                    ) : null
+                  }
+                  detailHistory={
+                    <div>
+                      <h4 className="mb-2 text-sm font-semibold text-text-strong">
+                        Administrações (lado a lado)
+                      </h4>
+                      {adminRows.length === 0 ? (
+                        <EmptyState>Sem administrações no filtro.</EmptyState>
+                      ) : (
+                        <div className="overflow-x-auto rounded-2xl border border-line">
+                          <table className="w-full text-left text-sm">
+                            <thead className="bg-soft text-xs uppercase text-muted">
+                              <tr>
+                                <th className="px-3 py-2">Quando</th>
+                                <th className="px-3 py-2">Medicação</th>
+                                <th className="px-3 py-2">Status</th>
+                                <th className="px-3 py-2">Dose</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {adminRows.map((row) => (
+                                <tr
+                                  key={row.id}
+                                  className="border-t border-line"
+                                >
+                                  <td className="px-3 py-2 font-mono text-xs">
+                                    {new Date(
+                                      row.administeredAt,
+                                    ).toLocaleString("pt-BR")}
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    {row.medicationName ?? "—"}
+                                  </td>
+                                  <td className="px-3 py-2">{row.status}</td>
+                                  <td className="px-3 py-2 text-muted">
+                                    {row.actualDose ||
+                                      row.medicationDose ||
+                                      "—"}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  }
+                  detailChart={
+                    data.medications.length === 0 || medChart.length === 0 ? (
+                      <EmptyState>Selecione ao menos uma medicação.</EmptyState>
+                    ) : (
+                      <ChartBox heightClass="h-72 sm:h-96">
+                        <BarChart
+                          responsive
+                          data={medChart}
+                          margin={{ top: 8, right: 8, left: -8, bottom: 4 }}
+                          style={chartFillStyle}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
+                          <XAxis
+                            dataKey="date"
+                            tick={AXIS_TICK}
+                            interval="preserveStartEnd"
+                            minTickGap={28}
+                          />
+                          <YAxis
+                            allowDecimals={false}
+                            tick={AXIS_TICK}
+                            width={36}
+                          />
+                          <Tooltip />
+                          <Legend wrapperStyle={{ fontSize: 12 }} />
+                          <Bar
+                            dataKey="conforme"
+                            fill="#1A9B86"
+                            stackId="m"
+                            radius={4}
+                          />
+                          <Bar
+                            dataKey="pulada"
+                            fill="#B53A3D"
+                            stackId="m"
+                            radius={4}
+                          />
+                          <Bar
+                            dataKey="diferente"
+                            fill="#C9852A"
+                            stackId="m"
+                            radius={4}
+                          />
+                          <Bar
+                            dataKey="avulsa"
+                            fill="#6B7C80"
+                            stackId="m"
+                            radius={4}
+                          />
+                        </BarChart>
+                      </ChartBox>
+                    )
+                  }
+                >
+                  {data.medications.length === 0 ? (
+                    <EmptyState>
+                      Sem registros de medicação no período.
+                    </EmptyState>
+                  ) : medChart.length === 0 ? (
+                    <EmptyState>Selecione ao menos uma medicação.</EmptyState>
+                  ) : (
+                    <ChartBox heightClass="h-56 sm:h-72">
+                      <BarChart
+                        responsive
+                        data={medChart}
+                        margin={{ top: 8, right: 4, left: -12, bottom: 0 }}
+                        style={chartFillStyle}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
+                        <XAxis
+                          dataKey="date"
+                          tick={AXIS_TICK}
+                          interval="preserveStartEnd"
+                          minTickGap={28}
+                        />
+                        <YAxis
+                          allowDecimals={false}
+                          tick={AXIS_TICK}
+                          width={32}
+                        />
+                        <Tooltip />
+                        <Legend wrapperStyle={{ fontSize: 12 }} />
+                        <Bar
+                          dataKey="conforme"
+                          fill="#1A9B86"
+                          stackId="m"
+                          radius={4}
+                        />
+                        <Bar
+                          dataKey="pulada"
+                          fill="#B53A3D"
+                          stackId="m"
+                          radius={4}
+                        />
+                        <Bar
+                          dataKey="diferente"
+                          fill="#C9852A"
+                          stackId="m"
+                          radius={4}
+                        />
+                        <Bar
+                          dataKey="avulsa"
+                          fill="#6B7C80"
+                          stackId="m"
+                          radius={4}
+                        />
+                      </BarChart>
+                    </ChartBox>
+                  )}
+                </ChartPanel>
+              </>
+            ) : (
+              <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
+                <div className="min-w-0 space-y-4">
+                  <SectionCard
+                    title="Comparar medicação × desfechos"
+                    description="Overlay de séries com marcadores de prescrição e resumo antes/depois."
+                    actions={
+                      <label className="flex items-center gap-2 text-sm font-semibold text-text-strong">
+                        <input
+                          type="checkbox"
+                          className="accent-primary"
+                          checked={showTimeline}
+                          onChange={(e) => setShowTimeline(e.target.checked)}
+                        />
+                        Linha do tempo
+                      </label>
+                    }
+                  >
+                    <div className="mb-4 space-y-3">
+                      {fieldOptions.length ? (
+                        <ChipSelect
+                          title="Desfechos"
+                          colors={CHART_COLORS}
+                          options={fieldOptions.map((f) => ({
+                            id: f.fieldCode,
+                            label: fieldSeriesLabel(f),
+                          }))}
+                          values={compareFieldCodes}
+                          onChange={(next) =>
+                            setCompareFields(next.slice(0, 3))
+                          }
+                        />
+                      ) : null}
+                      {data.medications.length ? (
+                        <ChipSelect
+                          title="Medicações"
+                          options={data.medications.map((m) => ({
+                            id: m.medicationId,
+                            label: m.name,
+                          }))}
+                          values={compareMedIds}
+                          onChange={(next) => setCompareMeds(next.slice(0, 3))}
+                        />
+                      ) : null}
+                    </div>
+
+                    {compareSummaries.length > 0 ? (
+                      <div className="mb-4 flex flex-wrap gap-2">
+                        {compareSummaries.map((s) => (
+                          <span
+                            key={s.key}
+                            className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                              s.tone === "up"
+                                ? "bg-success-soft text-success"
+                                : s.tone === "down"
+                                  ? "bg-danger-soft text-danger"
+                                  : "bg-soft text-muted"
+                            }`}
+                          >
+                            {s.text}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mb-4 text-sm text-muted">
+                        Resumos antes/depois aparecem quando a data de início da
+                        medicação cai no período.
+                      </p>
+                    )}
+
+                    {compareOverlay.length === 0 ? (
+                      <EmptyState>
+                        Selecione desfechos e medicações com dados no período.
+                      </EmptyState>
+                    ) : (
+                      <ChartBox heightClass="h-64 sm:h-80 md:h-96">
+                        <LineChart
+                          responsive
+                          data={compareOverlay}
+                          margin={{ top: 8, right: 8, left: -8, bottom: 4 }}
+                          style={chartFillStyle}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
+                          <XAxis
+                            dataKey="date"
+                            tick={AXIS_TICK}
+                            interval="preserveStartEnd"
+                            minTickGap={28}
+                          />
+                          <YAxis
+                            allowDecimals={false}
+                            tick={AXIS_TICK}
+                            width={36}
+                          />
+                          <Tooltip />
+                          <Legend wrapperStyle={{ fontSize: 12 }} />
+                          {compareFieldMetas.map((f, i) => (
+                            <Line
+                              key={f.fieldCode}
+                              type="monotone"
+                              dataKey={f.fieldCode}
+                              name={fieldSeriesLabel(f)}
+                              stroke={CHART_COLORS[i % CHART_COLORS.length]}
+                              strokeWidth={2}
+                              dot={{ r: 2 }}
+                            />
+                          ))}
+                          {compareMedMetas.map((m, i) => (
+                            <Line
+                              key={m.medicationId}
+                              type="monotone"
+                              dataKey={`med_${m.medicationId}`}
+                              name={`${m.name} (conforme)`}
+                              stroke={
+                                CHART_COLORS[(i + 3) % CHART_COLORS.length]
+                              }
+                              strokeDasharray="4 4"
+                              strokeWidth={2}
+                              dot={false}
+                            />
+                          ))}
+                          {showTimeline
+                            ? timelineEvents
+                                .filter((e) =>
+                                  compareMedIds.includes(e.medicationId),
+                                )
+                                .map((e) => (
+                                  <ReferenceLine
+                                    key={`${e.medicationId}-${e.at}-${e.kind}`}
+                                    x={e.at.slice(0, 10)}
+                                    stroke="#C9852A"
+                                    strokeDasharray="3 3"
+                                    label={{
+                                      value: e.name.slice(0, 8),
+                                      position: "insideTopRight",
+                                      fontSize: 10,
+                                      fill: "#6B7C80",
+                                    }}
+                                  />
+                                ))
+                            : null}
+                        </LineChart>
+                      </ChartBox>
+                    )}
+                  </SectionCard>
+                </div>
+
+                <SectionCard title="Linha do tempo">
+                  {!showTimeline ? (
+                    <p className="text-sm text-muted">
+                      Ative o toggle para ver eventos de medicação.
+                    </p>
+                  ) : timelineQuery.isLoading ? (
+                    <p className="text-sm text-muted">Carregando…</p>
+                  ) : timelineEvents.length === 0 ? (
+                    <EmptyState>
+                      Sem eventos de medicação no período.
+                    </EmptyState>
+                  ) : (
+                    <ol className="space-y-3">
+                      {timelineEvents.map((ev) => (
+                        <li
+                          key={`${ev.medicationId}-${ev.at}-${ev.kind}-${ev.summary}`}
+                          className="rounded-2xl border border-line bg-soft/40 px-3 py-2 text-sm"
+                        >
+                          <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+                            {kindLabel(ev.kind)} ·{" "}
+                            {new Date(ev.at).toLocaleDateString("pt-BR")}
+                          </p>
+                          <p className="mt-1 font-semibold text-text-strong">
+                            {ev.name}
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted">
+                            {ev.summary}
+                          </p>
+                          {ev.dose || ev.previousDose ? (
+                            <p className="mt-1 text-xs text-muted">
+                              {ev.previousDose ? `${ev.previousDose} → ` : ""}
+                              {ev.dose ?? "—"}
+                            </p>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </SectionCard>
+              </div>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

@@ -1,19 +1,14 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  CalendarDays,
-  ChevronLeft,
-  ChevronRight,
-  ClipboardPlus,
-  Plus,
-  UserPlus,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useMemo, useState, type ReactNode } from "react";
+import { FormEvent, useMemo, useState } from "react";
 
+import { DatePickerButton } from "@/components/date-picker";
 import { ManageConsultationActions } from "@/components/manage-consultation-actions";
+import { NewConsultationFlow } from "@/components/new-consultation-flow";
 import {
   Avatar,
   Badge,
@@ -22,7 +17,6 @@ import {
   ErrorText,
   MetricCard,
   SearchField,
-  SectionCard,
 } from "@/components/ui";
 import {
   addDays,
@@ -73,11 +67,11 @@ function statusVariant(
 ): "pending" | "success" | "muted" | "crisis" | "default" | "late" {
   switch (status) {
     case "SCHEDULED":
-      return "pending";
-    case "IN_PROGRESS":
       return "default";
-    case "COMPLETED":
+    case "IN_PROGRESS":
       return "success";
+    case "COMPLETED":
+      return "muted";
     case "CANCELLED":
       return "muted";
     default:
@@ -100,6 +94,7 @@ export default function AgendaHomePage() {
   const session = useAuthStore((s) => s.session);
   const [search, setSearch] = useState("");
   const [day, setDay] = useState(() => startOfLocalDay(new Date()));
+  const [newConsultOpen, setNewConsultOpen] = useState(false);
   const now = useMemo(() => new Date(), []);
 
   const from = startOfLocalDay(day);
@@ -113,7 +108,7 @@ export default function AgendaHomePage() {
   });
 
   const items = useMemo(() => {
-    const list = [...(query.data ?? [])];
+    const list = [...(query.data ?? [])].filter((c) => c.status !== "CANCELLED");
     list.sort((a, b) => {
       const sa = a.scheduledAt ? new Date(a.scheduledAt).getTime() : 0;
       const sb = b.scheduledAt ? new Date(b.scheduledAt).getTime() : 0;
@@ -123,6 +118,16 @@ export default function AgendaHomePage() {
   }, [query.data]);
 
   const stats = useMemo(() => dayStats(items, now), [items, now]);
+
+  const nextUp = useMemo(() => {
+    const upcoming = items.find((c) => {
+      if (c.status === "IN_PROGRESS") return true;
+      if (c.status !== "SCHEDULED") return false;
+      const start = plannedStart(c);
+      return start && start.getTime() >= now.getTime();
+    });
+    return upcoming ? plannedStart(upcoming) : null;
+  }, [items, now]);
 
   const isToday = toDateKey(day) === toDateKey(now);
   const dayLabel = day.toLocaleDateString("pt-BR", {
@@ -141,147 +146,143 @@ export default function AgendaHomePage() {
   const name = session ? firstName(session.user.fullName) : "";
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+    <div className="mx-auto max-w-4xl space-y-6">
+      <header className="space-y-4">
         <div>
-          <p className="text-sm capitalize text-muted">{dayLabel}</p>
-          <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-text-strong md:text-4xl">
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-text-strong md:text-4xl">
             {greet}, {name}
           </h1>
-          <p className="mt-1 text-sm text-muted">
-            {isToday
-              ? "Suas consultas de hoje"
-              : day.getTime() < startOfLocalDay(now).getTime()
-                ? "Consultas deste dia passado"
-                : "Consultas deste dia futuro"}
+          <p className="mt-1.5 text-sm text-muted">
+            {isToday ? (
+              <>
+                Você tem {stats.total} consulta{stats.total === 1 ? "" : "s"} hoje
+                {nextUp ? `. A próxima começa às ${formatTime(nextUp)}.` : "."}
+              </>
+            ) : day.getTime() < startOfLocalDay(now).getTime() ? (
+              "Consultas deste dia passado"
+            ) : (
+              "Consultas deste dia futuro"
+            )}
           </p>
         </div>
         <form
           onSubmit={(e) => void onSearch(e)}
-          className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto lg:max-w-xl"
+          className="flex flex-col gap-2.5 sm:flex-row sm:items-center"
         >
           <SearchField
-            placeholder="Buscar paciente ou código"
+            placeholder="Buscar paciente"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            aria-label="Buscar paciente ou código"
+            aria-label="Buscar paciente"
           />
-          <Link href="/patients/new" className="shrink-0">
-            <Button type="button" className="w-full sm:w-auto">
-              <Plus size={16} />
-              Novo paciente
-            </Button>
-          </Link>
+          <Button
+            type="button"
+            className="w-full shrink-0 sm:w-auto"
+            onClick={() => setNewConsultOpen(true)}
+          >
+            <Plus size={16} />
+            Nova consulta
+          </Button>
         </form>
-      </div>
+      </header>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-card px-4 py-3 shadow-[var(--shadow-card)]">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            className="rounded-xl border border-line p-2 text-text-strong hover:bg-soft"
-            onClick={() => setDay((d) => addDays(d, -1))}
-            aria-label="Dia anterior"
-          >
-            <ChevronLeft size={18} />
-          </button>
-          <button
-            type="button"
-            className="rounded-xl border border-line px-3 py-2 text-sm font-semibold text-text-strong hover:bg-soft"
-            onClick={() => setDay(startOfLocalDay(new Date()))}
-          >
-            Hoje
-          </button>
-          <button
-            type="button"
-            className="rounded-xl border border-line p-2 text-text-strong hover:bg-soft"
-            onClick={() => setDay((d) => addDays(d, 1))}
-            aria-label="Próximo dia"
-          >
-            <ChevronRight size={18} />
-          </button>
-          <span className="ml-1 inline-flex items-center gap-1.5 text-sm font-semibold capitalize text-text-strong">
-            <CalendarDays size={16} className="text-primary" />
-            {dayLabel}
-          </span>
-        </div>
-        <input
-          type="date"
-          className="rounded-2xl border border-input-border bg-input-bg px-3 py-2 text-sm text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-          value={toDateKey(day)}
-          onChange={(e) => {
-            if (e.target.value) {
-              const [y, m, d] = e.target.value.split("-").map(Number);
-              setDay(new Date(y, m - 1, d));
-            }
-          }}
-          aria-label="Escolher data"
+      <NewConsultationFlow open={newConsultOpen} onClose={() => setNewConsultOpen(false)} />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className="rounded-full border border-line bg-card p-2.5 text-text-strong shadow-[var(--shadow-soft)] transition duration-200 hover:bg-soft"
+          onClick={() => setDay((d) => addDays(d, -1))}
+          aria-label="Dia anterior"
+        >
+          <ChevronLeft size={18} />
+        </button>
+        <p className="px-1 text-sm font-semibold capitalize text-text-strong">
+          {isToday ? `Hoje, ${dayLabel.replace(/^.*?,\s*/, "")}` : dayLabel}
+        </p>
+        <button
+          type="button"
+          className="rounded-full border border-line bg-card p-2.5 text-text-strong shadow-[var(--shadow-soft)] transition duration-200 hover:bg-soft"
+          onClick={() => setDay((d) => addDays(d, 1))}
+          aria-label="Próximo dia"
+        >
+          <ChevronRight size={18} />
+        </button>
+        <button
+          type="button"
+          className="rounded-full border border-line bg-card px-4 py-2.5 text-sm font-semibold text-text-strong shadow-[var(--shadow-soft)] transition duration-200 hover:bg-soft"
+          onClick={() => setDay(startOfLocalDay(new Date()))}
+        >
+          Hoje
+        </button>
+        <DatePickerButton
+          className="ml-auto"
+          value={day}
+          onChange={(d) => setDay(startOfLocalDay(d))}
         />
       </div>
 
       <ErrorText>{query.error ? authErrorMessage(query.error) : null}</ErrorText>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <MetricCard label="No dia" value={stats.total} hint="consultas listadas" />
-        <MetricCard
-          label="Feitas"
-          value={stats.done}
-          hint="concluídas"
-          tone={stats.done > 0 ? "success" : "default"}
-        />
-        <MetricCard label="Faltam" value={stats.remaining} hint="ainda na agenda" />
-        <MetricCard
-          label="Atrasaram"
-          value={stats.late}
-          hint="já passaram do início"
-          tone={stats.late > 0 ? "danger" : "default"}
-        />
-        <MetricCard
-          label="Faltaram"
-          value={stats.missed}
-          hint="passaram do horário sem concluir"
-          tone={stats.missed > 0 ? "danger" : "default"}
-        />
+      <div className="grid grid-cols-2 divide-y divide-line/70 rounded-[1.25rem] border border-line/70 bg-card shadow-[var(--shadow-soft)] sm:grid-cols-5 sm:divide-x sm:divide-y-0">
+        <div className="px-4 py-4 sm:px-5">
+          <MetricCard label="No dia" value={stats.total} />
+        </div>
+        <div className="px-4 py-4 sm:px-5">
+          <MetricCard label="Feitas" value={stats.done} tone={stats.done > 0 ? "success" : "default"} />
+        </div>
+        <div className="px-4 py-4 sm:px-5">
+          <MetricCard label="Faltam" value={stats.remaining} />
+        </div>
+        <div className="px-4 py-4 sm:px-5">
+          <MetricCard
+            label="Atrasaram"
+            value={stats.late}
+            tone={stats.late > 0 ? "danger" : "default"}
+          />
+        </div>
+        <div className="col-span-2 px-4 py-4 sm:col-span-1 sm:px-5">
+          <MetricCard
+            label="Faltaram"
+            value={stats.missed}
+            tone={stats.missed > 0 ? "danger" : "default"}
+          />
+        </div>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
-        <SectionCard
-          title="Agenda do dia"
-          description="Abra a consulta, inicie o atendimento ou ajuste o horário."
-        >
-          {query.isLoading ? (
-            <p className="text-sm text-muted">Carregando agenda…</p>
-          ) : items.length === 0 ? (
-            <EmptyState>
-              Nenhuma consulta neste dia. Escolha outro dia ou agende a partir do paciente.
-            </EmptyState>
-          ) : (
-            <ul className="space-y-3">
+      <section className="rounded-[1.25rem] border border-line/80 bg-card p-5 shadow-[var(--shadow-card)] sm:p-6">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+          <h2 className="text-lg font-semibold text-text-strong">Agenda do dia</h2>
+          <Link
+            href="/patients"
+            className="text-sm font-semibold text-primary transition hover:text-primary-dark"
+          >
+            Ir aos pacientes
+          </Link>
+        </div>
+
+        {query.isLoading ? (
+          <p className="text-sm text-muted">Carregando agenda…</p>
+        ) : items.length === 0 ? (
+          <EmptyState>
+            Nenhuma consulta neste dia. Escolha outro dia ou agende a partir do paciente.
+          </EmptyState>
+        ) : (
+          <ul className="relative">
+            {/* vertical rail */}
+            <span
+              className="pointer-events-none absolute bottom-6 top-6 w-px bg-line"
+              style={{ left: "calc(3.25rem + 0.625rem)" }}
+              aria-hidden
+            />
+            <div className="space-y-4">
               {items.map((c) => (
                 <AgendaRow key={c.id} consultation={c} now={now} />
               ))}
-            </ul>
-          )}
-        </SectionCard>
-
-        <SectionCard title="Ações rápidas">
-          <div className="space-y-2">
-            <QuickAction
-              href="/patients"
-              icon={<ClipboardPlus size={18} />}
-              label="Ir aos pacientes"
-            />
-            <QuickAction
-              href="/patients/new"
-              icon={<UserPlus size={18} />}
-              label="Cadastrar paciente"
-            />
-          </div>
-          <p className="mt-4 text-xs leading-relaxed text-muted">
-            Para agendar, abra o paciente e use o calendário de densidade na tela de consultas.
-          </p>
-        </SectionCard>
-      </div>
+            </div>
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
@@ -293,6 +294,8 @@ function AgendaRow({ consultation: c, now }: { consultation: Consultation; now: 
   const end = plannedEnd(c);
   const tone = rowTone(c, now);
   const patientId = c.patientId;
+  const active = c.status === "IN_PROGRESS";
+  const done = c.status === "COMPLETED";
 
   const startMut = useMutation({
     mutationFn: () => startConsultation(patientId, c.id),
@@ -303,89 +306,77 @@ function AgendaRow({ consultation: c, now }: { consultation: Consultation; now: 
   });
 
   return (
-    <li className="rounded-2xl border border-line bg-soft/40 p-4 transition hover:border-primary/40">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 items-start gap-3">
-          <Avatar name={c.patientName || "Paciente"} />
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <Link
-                href={`/patients/${patientId}/consultations/${c.id}`}
-                className="font-semibold text-text-strong hover:text-primary"
-              >
-                {c.patientName || "Paciente"}
-              </Link>
-              <Badge variant={statusVariant(c.status)}>{statusLabel(c.status)}</Badge>
-              {tone === "late" ? <Badge variant="late">Atrasada</Badge> : null}
-              {tone === "missed" ? <Badge variant="crisis">Faltou</Badge> : null}
-            </div>
-            {c.patientCode ? (
-              <p className="font-mono text-xs text-muted">{c.patientCode}</p>
-            ) : null}
-            <p className="mt-1 text-sm text-muted">
-              {start && end
-                ? `${formatTime(start)} – ${formatTime(end)}`
-                : "Sem horário"}
-              {c.title?.trim() ? ` · ${c.title.trim()}` : ""}
-            </p>
-            {c.careSite ? (
-              <p className="mt-0.5 text-xs text-muted">
-                {[c.careSite.organizationName, c.careSite.name].filter(Boolean).join(" · ")}
-              </p>
-            ) : null}
-            <div className="mt-3">
-              <ManageConsultationActions
-                consultation={c}
-                patientId={patientId}
-                compact
-              />
+    <li className="relative grid grid-cols-[3.25rem_1.25rem_minmax(0,1fr)] items-start gap-x-3">
+      <div className="pt-4 text-right tabular-nums leading-tight">
+        <p className="text-sm font-semibold text-text-strong">
+          {start ? formatTime(start) : "—"}
+        </p>
+        <p className="mt-0.5 text-xs text-muted">{end ? formatTime(end) : ""}</p>
+      </div>
+
+      <div className="relative flex justify-center pt-[1.35rem]">
+        <span
+          className={`relative z-[1] h-3.5 w-3.5 rounded-full border-2 ${
+            active
+              ? "border-primary bg-primary shadow-[0_0_0_4px_rgba(13,85,82,0.12)]"
+              : done
+                ? "border-line bg-card"
+                : "border-primary/40 bg-card"
+          }`}
+          aria-hidden
+        />
+      </div>
+
+      <div
+        className={`rounded-[1.25rem] border bg-card p-4 transition duration-200 sm:px-5 sm:py-4 ${
+          active
+            ? "border-primary shadow-[var(--shadow-card)]"
+            : "border-line/80 shadow-[var(--shadow-soft)] hover:border-primary/25"
+        }`}
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <Avatar name={c.patientName || "Paciente"} />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href={`/patients/${patientId}/consultations/${c.id}`}
+                  className="font-semibold text-text-strong transition hover:text-primary"
+                >
+                  {c.patientName || "Paciente"}
+                </Link>
+                <Badge variant={statusVariant(c.status)}>{statusLabel(c.status)}</Badge>
+                {tone === "late" ? <Badge variant="late">Atrasada</Badge> : null}
+                {tone === "missed" ? <Badge variant="crisis">Faltou</Badge> : null}
+              </div>
+              {(c.title?.trim() || c.careSite) && (
+                <p className="mt-0.5 text-sm text-muted">
+                  {[c.title?.trim(), c.careSite?.name].filter(Boolean).join(" · ")}
+                </p>
+              )}
             </div>
           </div>
-        </div>
-        <div className="flex shrink-0 flex-wrap gap-2 sm:justify-end">
-          <Link href={`/patients/${patientId}/consultations/${c.id}`}>
-            <Button type="button" variant="secondary">
-              Abrir
-            </Button>
-          </Link>
-          {c.status === "SCHEDULED" ? (
-            <Button
-              type="button"
-              onClick={() => startMut.mutate()}
-              disabled={startMut.isPending}
-            >
-              Iniciar
-            </Button>
-          ) : null}
-          {c.status === "IN_PROGRESS" ? (
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+            <ManageConsultationActions consultation={c} patientId={patientId} compact iconsOnly />
             <Link href={`/patients/${patientId}/consultations/${c.id}`}>
-              <Button type="button">Continuar</Button>
+              <Button type="button" variant="secondary">
+                Abrir
+              </Button>
             </Link>
-          ) : null}
+            {c.status === "SCHEDULED" ? (
+              <Button type="button" onClick={() => startMut.mutate()} disabled={startMut.isPending}>
+                Iniciar
+              </Button>
+            ) : null}
+            {c.status === "IN_PROGRESS" ? (
+              <Link href={`/patients/${patientId}/consultations/${c.id}`}>
+                <Button type="button">Continuar</Button>
+              </Link>
+            ) : null}
+          </div>
         </div>
       </div>
     </li>
-  );
-}
-
-function QuickAction({
-  href,
-  icon,
-  label,
-}: {
-  href: string;
-  icon: ReactNode;
-  label: string;
-}) {
-  return (
-    <Link
-      href={href}
-      className="flex items-center gap-3 rounded-2xl border border-line bg-soft/50 px-3 py-3 text-sm font-semibold text-text-strong transition hover:border-primary hover:bg-primary-soft/40"
-    >
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
-        {icon}
-      </span>
-      {label}
-    </Link>
   );
 }

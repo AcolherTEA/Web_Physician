@@ -62,9 +62,9 @@ export function ChartPanel({
         title={title}
         description={description}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {toolbar}
-            <Button type="button" variant="secondary" onClick={() => setOpen(true)}>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+            {toolbar ? <div className="min-w-0 w-full sm:w-auto">{toolbar}</div> : null}
+            <Button type="button" variant="secondary" onClick={() => setOpen(true)} className="self-start">
               <Expand size={14} />
               Expandir
             </Button>
@@ -80,7 +80,7 @@ export function ChartPanel({
             ))}
           </div>
         ) : null}
-        {children}
+        <div className="min-w-0">{children}</div>
       </SectionCard>
 
       {open ? (
@@ -130,10 +130,13 @@ export function ChartPanel({
 
             <div className="grid min-h-0 flex-1 gap-0 overflow-hidden lg:grid-cols-[minmax(0,1fr)_200px]">
               <div
-                className="space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-5"
+                className="min-w-0 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-5"
                 onWheel={(e) => e.stopPropagation()}
               >
-                <div className="min-h-[280px]">{detailChart ?? children}</div>
+                {detailLegend ? (
+                  <div className="lg:hidden">{detailLegend}</div>
+                ) : null}
+                <div className="min-h-[220px] min-w-0 sm:min-h-[280px]">{detailChart ?? children}</div>
                 {detailHistory}
               </div>
               {detailLegend ? (

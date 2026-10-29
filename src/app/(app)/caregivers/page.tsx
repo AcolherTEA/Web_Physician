@@ -2,74 +2,133 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { FormEvent, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   Avatar,
   Button,
   EmptyState,
   ErrorText,
+  Field,
   PageHeader,
-  SearchField,
 } from "@/components/ui";
 import { authErrorMessage } from "@/lib/api/client";
 import { searchCaregivers } from "@/lib/api/patients";
 import { useAuthStore } from "@/stores/auth-store";
 
+function formatCpfInput(raw: string) {
+  const digits = raw.replace(/\D/g, "").slice(0, 11);
+  if (digits.length <= 3) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
+  if (digits.length <= 9) {
+    return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
+  }
+  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
+}
+
 export default function CaregiversPage() {
   const session = useAuthStore((s) => s.session);
-  const [q, setQ] = useState("");
-  const [submitted, setSubmitted] = useState("");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [cpf, setCpf] = useState("");
+  const [debounced, setDebounced] = useState({ name: "", email: "", cpf: "" });
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      setDebounced({
+        name: name.trim(),
+        email: email.trim(),
+        cpf: cpf.replace(/\D/g, ""),
+      });
+    }, 300);
+    return () => window.clearTimeout(handle);
+  }, [name, email, cpf]);
+
+  const canSearch = useMemo(() => {
+    if (debounced.name.length >= 2) return true;
+    if (debounced.email.length >= 2) return true;
+    if (debounced.cpf.length >= 3) return true;
+    return false;
+  }, [debounced]);
 
   const query = useQuery({
-    queryKey: ["caregivers", submitted],
-    queryFn: () => searchCaregivers(submitted),
-    enabled: !!session && !!submitted,
+    queryKey: ["caregivers", debounced.name, debounced.email, debounced.cpf],
+    queryFn: () =>
+      searchCaregivers({
+        name: debounced.name || undefined,
+        email: debounced.email || undefined,
+        cpf: debounced.cpf || undefined,
+      }),
+    enabled: !!session && canSearch,
   });
 
-  function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    const trimmed = q.trim();
-    const digits = trimmed.replace(/\D/g, "");
-    setSubmitted(
-      digits.length === 11 && /^[\d.\-\s]+$/.test(trimmed) ? digits : trimmed,
-    );
+  function clearFilters() {
+    setName("");
+    setEmail("");
+    setCpf("");
+    setDebounced({ name: "", email: "", cpf: "" });
   }
+
+  const hasAnyInput = name.trim() || email.trim() || cpf.replace(/\D/g, "");
 
   return (
     <div>
       <PageHeader
         title="Cuidadores"
         display
-        subtitle="Busque por e-mail, CPF ou trecho do nome."
+        subtitle="Filtre por nome, CPF ou e-mail — os resultados atualizam enquanto você digita."
+        actions={
+          hasAnyInput ? (
+            <Button type="button" variant="ghost" onClick={clearFilters}>
+              Limpar
+            </Button>
+          ) : null
+        }
       />
-      <form className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center" onSubmit={onSubmit}>
-        <SearchField
-          placeholder="Nome, e-mail ou CPF (com ou sem pontuação)"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          aria-label="Buscar cuidadores"
-        />
-        <Button type="submit" variant="secondary">
-          Buscar
-        </Button>
-      </form>
 
-      {!submitted ? (
-        <EmptyState>Digite um termo para localizar cuidadores.</EmptyState>
-      ) : query.isLoading ? (
+      <div className="mb-5 grid gap-3 sm:grid-cols-3">
+        <Field
+          label="Nome"
+          placeholder="Ex.: Maria"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          autoComplete="off"
+        />
+        <Field
+          label="CPF"
+          placeholder="000.000.000-00"
+          value={cpf}
+          onChange={(e) => setCpf(formatCpfInput(e.target.value))}
+          inputMode="numeric"
+          autoComplete="off"
+        />
+        <Field
+          label="E-mail"
+          placeholder="cuidador@email.com"
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          autoComplete="off"
+        />
+      </div>
+
+      {!canSearch ? (
+        <EmptyState>
+          Digite pelo menos 2 letras no nome ou e-mail, ou 3 dígitos do CPF.
+        </EmptyState>
+      ) : query.isLoading || query.isFetching ? (
         <p className="text-sm text-muted">Buscando…</p>
       ) : query.error ? (
         <ErrorText>{authErrorMessage(query.error)}</ErrorText>
       ) : !(query.data?.length) ? (
-        <EmptyState>Nenhum cuidador encontrado.</EmptyState>
+        <EmptyState>Nenhum cuidador encontrado com esses filtros.</EmptyState>
       ) : (
-        <ul className="space-y-3">
+        <ul className={`space-y-3 transition ${query.isFetching ? "opacity-70" : ""}`}>
           {query.data.map((c) => (
             <li key={c.userId}>
               <Link
                 href={`/caregivers/${c.userId}`}
-                className="flex items-center gap-3 rounded-2xl border border-line bg-card p-4 shadow-[var(--shadow-card)] transition hover:border-primary/40"
+                className="flex items-center gap-3 rounded-[1.25rem] border border-line/80 bg-card p-4 shadow-[var(--shadow-soft)] transition duration-200 hover:border-primary/30 hover:shadow-[var(--shadow-card)]"
               >
                 <Avatar name={c.fullName} />
                 <div className="min-w-0 flex-1">

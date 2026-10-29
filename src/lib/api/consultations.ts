@@ -110,6 +110,13 @@ export function cancelConsultation(patientId: string, consultationId: string) {
   );
 }
 
+export function reopenConsultation(patientId: string, consultationId: string) {
+  return apiFetch<Consultation>(
+    `/api/v1/patients/${patientId}/consultations/${consultationId}/reopen`,
+    { method: "POST" },
+  );
+}
+
 export async function uploadConsultationAttachment(
   patientId: string,
   consultationId: string,

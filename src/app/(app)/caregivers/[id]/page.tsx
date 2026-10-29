@@ -7,9 +7,9 @@ import { useState } from "react";
 import { PatientEntryModal, type PatientEntryTarget } from "@/components/patient-entry-modal";
 import {
   Avatar,
-  BackLink,
   EmptyState,
   ErrorText,
+  HistoryBackButton,
   PageHeader,
   StatusBadge,
 } from "@/components/ui";
@@ -35,9 +35,7 @@ export default function CaregiverDetailPage() {
 
   return (
     <div>
-      <BackLink href="/caregivers" className="mb-4">
-        Voltar à lista de cuidadores
-      </BackLink>
+      <HistoryBackButton fallbackHref="/caregivers" className="mb-4" />
       <PageHeader
         title={caregiver.fullName}
         display
@@ -55,7 +53,7 @@ export default function CaregiverDetailPage() {
               <button
                 type="button"
                 onClick={() => setSelected(p)}
-                className="flex w-full items-center gap-3 rounded-2xl border border-line bg-card p-4 text-left shadow-[var(--shadow-card)] transition hover:border-primary/40"
+                className="flex w-full items-center gap-3 rounded-[1.25rem] border border-line/80 bg-card p-4 text-left shadow-[var(--shadow-soft)] transition duration-200 hover:border-primary/30 hover:shadow-[var(--shadow-card)]"
               >
                 <Avatar name={p.fullName} />
                 <div className="min-w-0 flex-1">

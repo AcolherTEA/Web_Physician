@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import { ManageConsultationActions } from "@/components/manage-consultation-actions";
 import { ScheduleConsultationModal } from "@/components/schedule-consultation-modal";
-import { Badge, Button, EmptyState, ErrorText, PageHeader, SectionCard } from "@/components/ui";
+import { Badge, Button, EmptyState, ErrorText, PageHeader } from "@/components/ui";
 import { formatTime, plannedEnd, plannedStart } from "@/lib/consultation-agenda";
 import { authErrorMessage } from "@/lib/api/client";
 import {
@@ -107,7 +107,7 @@ export default function ConsultationsPage() {
       <PageHeader
         title="Consultas"
         display
-        subtitle="Histórico, agendamento e atendimento no momento."
+        subtitle="Histórico e atendimento."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="secondary" onClick={() => setScheduleOpen(true)}>
@@ -138,22 +138,6 @@ export default function ConsultationsPage() {
 
       <ErrorText>{error}</ErrorText>
       <ErrorText>{query.error ? authErrorMessage(query.error) : null}</ErrorText>
-
-      <SectionCard
-        title="Agenda deste paciente"
-        description="Use o calendário para ver dias livres e ocupados antes de marcar."
-        className="mb-6"
-        actions={
-          <Button type="button" onClick={() => setScheduleOpen(true)}>
-            Abrir calendário
-          </Button>
-        }
-      >
-        <p className="text-sm text-muted">
-          Ao agendar, o sistema mostra a densidade da sua agenda (branco → vermelho), o
-          cronograma do dia e permite escolher ou digitar início e fim previstos.
-        </p>
-      </SectionCard>
 
       {query.isLoading ? (
         <p className="text-sm text-muted">Carregando consultas…</p>
@@ -199,8 +183,16 @@ function ConsultationRow({
   const start = plannedStart(c);
   const end = plannedEnd(c);
 
+  const active = c.status === "IN_PROGRESS";
+
   return (
-    <li className="rounded-2xl border border-line bg-card p-4 shadow-[var(--shadow-card)]">
+    <li
+      className={`rounded-[1.25rem] border bg-card p-4 shadow-[var(--shadow-soft)] transition duration-200 sm:p-5 ${
+        active
+          ? "border-primary/40 shadow-[var(--shadow-card)]"
+          : "border-line/80 hover:border-primary/25"
+      }`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -209,7 +201,7 @@ function ConsultationRow({
             </p>
             <Badge variant={statusVariant(c.status)}>{statusLabel(c.status)}</Badge>
           </div>
-          <p className="mt-1 text-sm text-muted">
+          <p className="mt-1.5 text-sm text-muted">
             {start && end
               ? `${formatWhen(c.scheduledAt)} · até ${formatTime(end)}`
               : `Agendada: ${formatWhen(c.scheduledAt)}`}

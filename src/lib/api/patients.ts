@@ -1,10 +1,93 @@
 import { apiFetch } from "./client";
 import type {
+  AllergyType,
+  AutismSupportLevel,
+  ClinicalCatalogCategory,
+} from "@/lib/clinical-labels";
+import type {
   CaregiverDetail,
   CaregiverInvite,
   CaregiverSummary,
   PatientSummary,
 } from "./types";
+
+export type ClinicalCatalogItem = {
+  id: string;
+  category: ClinicalCatalogCategory;
+  code: string;
+  name: string;
+  description?: string | null;
+};
+
+export type ClinicalTrait = {
+  id?: string;
+  catalogCode?: string | null;
+  catalogName?: string | null;
+  customLabel?: string | null;
+  category?: ClinicalCatalogCategory | null;
+  notes?: string | null;
+  observedFrom?: string | null;
+};
+
+export type Allergy = {
+  id?: string;
+  allergyType: AllergyType;
+  substance: string;
+  reactionNotes?: string | null;
+  observedFrom?: string | null;
+};
+
+export type ClinicalProfile = {
+  diagnosisConfirmed: boolean;
+  diagnosisDate?: string | null;
+  autismSupportLevel: AutismSupportLevel;
+};
+
+export type PatientDetail = PatientSummary & {
+  ageYears?: number | null;
+  emergencyContactName?: string | null;
+  emergencyContactPhone?: string | null;
+  emergencyContactRelation?: string | null;
+  notes?: string | null;
+  clinicalProfile?: ClinicalProfile | null;
+  clinicalTraits?: ClinicalTrait[];
+  allergies?: Allergy[];
+  missingFields?: string[];
+  lockedFields?: string[];
+};
+
+export type ClinicalTraitBody = {
+  catalogCode?: string | null;
+  category?: ClinicalCatalogCategory | null;
+  customLabel?: string | null;
+  notes?: string | null;
+  observedFrom?: string | null;
+};
+
+export type AllergyBody = {
+  allergyType: AllergyType;
+  substance: string;
+  reactionNotes?: string | null;
+  observedFrom?: string | null;
+};
+
+export type UpdatePatientBody = {
+  fullName: string;
+  birthDate: string;
+  municipality: string;
+  sex: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  emergencyContactRelation?: string | null;
+  notes?: string | null;
+  clinicalProfile: {
+    diagnosisConfirmed: boolean;
+    diagnosisDate?: string | null;
+    autismSupportLevel: AutismSupportLevel;
+  };
+  clinicalTraits: ClinicalTraitBody[];
+  allergies: AllergyBody[];
+};
 
 export function listPatients(q?: string) {
   const params = new URLSearchParams();
@@ -14,12 +97,47 @@ export function listPatients(q?: string) {
 }
 
 export function getPatient(patientId: string) {
-  return apiFetch<PatientSummary>(`/api/v1/patients/${patientId}`);
+  return apiFetch<PatientDetail>(`/api/v1/patients/${patientId}`);
 }
 
-export function searchCaregivers(q: string) {
-  const params = new URLSearchParams({ q });
-  return apiFetch<CaregiverSummary[]>(`/api/v1/caregivers?${params}`);
+export function updatePatient(patientId: string, body: UpdatePatientBody) {
+  return apiFetch<PatientDetail>(`/api/v1/patients/${patientId}`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export function listClinicalCatalog(category?: ClinicalCatalogCategory) {
+  const params = new URLSearchParams();
+  if (category) params.set("category", category);
+  const qs = params.toString();
+  return apiFetch<ClinicalCatalogItem[]>(
+    `/api/v1/clinical-catalog${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export type CaregiverSearchParams = {
+  q?: string;
+  name?: string;
+  email?: string;
+  cpf?: string;
+};
+
+export function searchCaregivers(qOrParams: string | CaregiverSearchParams) {
+  const params = new URLSearchParams();
+  if (typeof qOrParams === "string") {
+    if (qOrParams.trim()) params.set("q", qOrParams.trim());
+  } else {
+    if (qOrParams.q?.trim()) params.set("q", qOrParams.q.trim());
+    if (qOrParams.name?.trim()) params.set("name", qOrParams.name.trim());
+    if (qOrParams.email?.trim()) params.set("email", qOrParams.email.trim());
+    if (qOrParams.cpf?.trim()) {
+      const digits = qOrParams.cpf.replace(/\D/g, "");
+      if (digits) params.set("cpf", digits);
+    }
+  }
+  const qs = params.toString();
+  return apiFetch<CaregiverSummary[]>(`/api/v1/caregivers${qs ? `?${qs}` : ""}`);
 }
 
 export function getCaregiver(userId: string) {

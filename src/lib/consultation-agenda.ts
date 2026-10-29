@@ -110,12 +110,12 @@ export function countByDay(items: Consultation[]): Map<string, number> {
 }
 
 export function densityColor(count: number, max: number) {
-  if (count <= 0 || max <= 0) return "rgb(255, 255, 255)";
+  // empty → cream; busy → soft coral → deep rose (calendar density)
+  if (count <= 0 || max <= 0) return "rgb(252, 247, 240)";
   const t = Math.min(1, count / max);
-  // white → soft pink → danger red
-  const r = Math.round(255);
-  const g = Math.round(255 - t * (255 - 58));
-  const b = Math.round(255 - t * (255 - 61));
+  const r = Math.round(252 - t * (252 - 181));
+  const g = Math.round(247 - t * (247 - 90));
+  const b = Math.round(240 - t * (240 - 95));
   return `rgb(${r}, ${g}, ${b})`;
 }
 

@@ -29,6 +29,7 @@ import {
 import {
   completeConsultation,
   getConsultation,
+  reopenConsultation,
   startConsultation,
   updateConsultation,
   uploadConsultationAttachment,
@@ -183,6 +184,18 @@ export default function ConsultationDetailPage() {
     onError: (err) => setError(authErrorMessage(err)),
   });
 
+  const reopen = useMutation({
+    mutationFn: () => reopenConsultation(patientId, consultationId),
+    onSuccess: async () => {
+      setError(null);
+      hydrated.current = false;
+      await queryClient.invalidateQueries({ queryKey: ["consultation", patientId, consultationId] });
+      await queryClient.invalidateQueries({ queryKey: ["consultations", patientId] });
+      await queryClient.invalidateQueries({ queryKey: ["my-consultations"] });
+    },
+    onError: (err) => setError(authErrorMessage(err)),
+  });
+
   const prescribe = useMutation({
     mutationFn: async (bodies: SaveMedicationBody[]) => {
       for (const body of bodies) {
@@ -248,6 +261,16 @@ export default function ConsultationDetailPage() {
             {c?.status === "SCHEDULED" ? (
               <Button type="button" onClick={() => start.mutate()} disabled={start.isPending}>
                 Iniciar consulta
+              </Button>
+            ) : null}
+            {c?.status === "COMPLETED" ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => reopen.mutate()}
+                disabled={reopen.isPending}
+              >
+                {reopen.isPending ? "Reabrindo…" : "Editar consulta"}
               </Button>
             ) : null}
             {editable ? (

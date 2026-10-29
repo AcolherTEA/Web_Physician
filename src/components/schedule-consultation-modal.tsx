@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clock3, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -11,7 +11,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
-import { Button, ErrorText, Field } from "@/components/ui";
+import { Button, ErrorText, Field, SoftSelect } from "@/components/ui";
+import { getPatient } from "@/lib/api/patients";
 import {
   SUGGESTED_DURATION_MINUTES,
   WORK_END_HOUR,
@@ -66,6 +67,20 @@ type Props = {
 const WEEKDAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 const PX_PER_HOUR = 56;
 const SNAP_MINUTES = 5;
+const DURATION_PRESETS = [30, 45, 60, 90] as const;
+
+const BUSY_PALETTE = [
+  { bg: "rgba(186, 214, 240, 0.85)", text: "#2a4f6e", border: "rgba(120, 160, 200, 0.45)" },
+  { bg: "rgba(186, 228, 210, 0.85)", text: "#2a5c4a", border: "rgba(110, 180, 150, 0.45)" },
+  { bg: "rgba(232, 212, 186, 0.9)", text: "#6b4e2e", border: "rgba(200, 160, 110, 0.4)" },
+  { bg: "rgba(214, 200, 232, 0.85)", text: "#4a3a6b", border: "rgba(160, 140, 190, 0.4)" },
+] as const;
+
+function busyTone(seed: string) {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h + seed.charCodeAt(i) * (i + 1)) % 997;
+  return BUSY_PALETTE[h % BUSY_PALETTE.length];
+}
 
 export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props) {
   const queryClient = useQueryClient();
@@ -97,6 +112,21 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
     enabled: open && !!session,
     staleTime: 60_000,
   });
+
+  const patientIdForLabel =
+    mode?.kind === "create" || mode?.kind === "reschedule" ? mode.patientId : null;
+
+  const patientQuery = useQuery({
+    queryKey: ["patient", patientIdForLabel],
+    queryFn: () => getPatient(patientIdForLabel!),
+    enabled: open && !!session && !!patientIdForLabel,
+    staleTime: 60_000,
+  });
+
+  const patientLabel =
+    patientQuery.data?.fullName ||
+    (mode?.kind === "reschedule" ? mode.consultation.patientName : null) ||
+    null;
 
   const sitesForOrg = useMemo(() => {
     const orgs = workplace.data?.organizations ?? [];
@@ -424,6 +454,10 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
     year: "numeric",
   });
   const fits = fit?.fits === true;
+  const dayTitle = selectedDay.toLocaleDateString("pt-BR", {
+    weekday: "long",
+    day: "numeric",
+  });
 
   return (
     <div
@@ -434,29 +468,32 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
     >
       <button
         type="button"
-        className="absolute inset-0 bg-black/45 backdrop-blur-[2px]"
+        className="absolute inset-0 bg-black/40 backdrop-blur-[2px]"
         aria-label="Fechar"
         onClick={() => {
           if (!save.isPending) onClose();
         }}
       />
-      <div className="relative flex max-h-[min(94vh,920px)] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-line bg-card shadow-2xl">
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4">
+      <div className="relative flex max-h-[min(94vh,920px)] w-full max-w-5xl flex-col overflow-hidden rounded-[1.5rem] border border-line/70 bg-card shadow-[var(--shadow-card)]">
+        <div className="flex shrink-0 items-start justify-between gap-3 px-5 pt-5 sm:px-6 sm:pt-6">
           <div>
             <h2
               id="schedule-modal-title"
-              className="font-display text-xl font-semibold text-text-strong"
+              className="font-display text-2xl font-semibold tracking-tight text-text-strong"
             >
               {mode.kind === "create" ? "Agendar consulta" : "Reagendar consulta"}
             </h2>
-            <p className="mt-1 text-sm text-muted">
-              Informe a duração para encaixar no primeiro horário livre, ou arraste na
-              linha do tempo.
-            </p>
+            {patientLabel ? (
+              <p className="mt-1 text-sm text-muted">{patientLabel}</p>
+            ) : (
+              <p className="mt-1 text-sm text-muted">
+                Escolha o dia, a duração e o horário na linha do tempo.
+              </p>
+            )}
           </div>
           <button
             type="button"
-            className="rounded-xl p-2 text-muted transition hover:bg-soft hover:text-text-strong"
+            className="rounded-full p-2.5 text-muted transition duration-200 hover:bg-soft hover:text-text-strong"
             onClick={onClose}
             aria-label="Fechar"
             disabled={save.isPending}
@@ -465,265 +502,241 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">
           <ErrorText>{error}</ErrorText>
           <ErrorText>{agenda.error ? authErrorMessage(agenda.error) : null}</ErrorText>
 
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
-            <div>
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  className="rounded-xl border border-line p-2 text-text-strong hover:bg-soft"
-                  onClick={() =>
-                    setViewMonth(
-                      new Date(viewMonth.getFullYear(), viewMonth.getMonth() - 1, 1),
-                    )
-                  }
-                  aria-label="Mês anterior"
-                >
-                  <ChevronLeft size={18} />
-                </button>
-                <p className="font-semibold capitalize text-text-strong">{monthLabel}</p>
-                <button
-                  type="button"
-                  className="rounded-xl border border-line p-2 text-text-strong hover:bg-soft"
-                  onClick={() =>
-                    setViewMonth(
-                      new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 1),
-                    )
-                  }
-                  aria-label="Próximo mês"
-                >
-                  <ChevronRight size={18} />
-                </button>
-              </div>
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(280px,360px)]">
+            {/* Left: calendar + form */}
+            <div className="space-y-5">
+              <div>
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    className="rounded-full p-2 text-text-strong transition hover:bg-soft"
+                    onClick={() =>
+                      setViewMonth(
+                        new Date(viewMonth.getFullYear(), viewMonth.getMonth() - 1, 1),
+                      )
+                    }
+                    aria-label="Mês anterior"
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  <p className="font-semibold capitalize text-text-strong">{monthLabel}</p>
+                  <button
+                    type="button"
+                    className="rounded-full p-2 text-text-strong transition hover:bg-soft"
+                    onClick={() =>
+                      setViewMonth(
+                        new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 1),
+                      )
+                    }
+                    aria-label="Próximo mês"
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
 
-              <div className="mb-2 grid grid-cols-7 gap-1 text-center text-[11px] font-semibold uppercase tracking-wide text-muted">
-                {WEEKDAYS.map((d) => (
-                  <div key={d}>{d}</div>
-                ))}
-              </div>
+                <div className="mb-1.5 grid grid-cols-7 gap-1.5 text-center text-[11px] font-semibold text-muted">
+                  {WEEKDAYS.map((d) => (
+                    <div key={d}>{d}</div>
+                  ))}
+                </div>
 
-              <div className="grid grid-cols-7 gap-1">
-                {cells.map((d) => {
-                  const key = toDateKey(d);
-                  const inMonth = d.getMonth() === viewMonth.getMonth();
-                  const count = byDay.get(key) ?? 0;
-                  const selected = key === selectedKey;
-                  const bg = densityColor(count, maxCount);
-                  const showTip = hoverKey === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => pickDay(d)}
-                      onMouseEnter={() => setHoverKey(key)}
-                      onMouseLeave={() => setHoverKey(null)}
-                      className={`relative aspect-square rounded-xl border text-sm font-semibold transition ${
-                        selected
-                          ? "border-primary ring-2 ring-primary/30"
-                          : "border-line/80 hover:border-primary/50"
-                      } ${inMonth ? "text-text-strong" : "text-muted/60"}`}
-                      style={{ backgroundColor: bg }}
-                      title={`${count} consulta${count === 1 ? "" : "s"}`}
-                    >
-                      {d.getDate()}
-                      {showTip ? (
-                        <span className="pointer-events-none absolute -top-8 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-lg bg-text-strong px-2 py-1 text-[11px] font-medium text-white shadow-lg">
-                          {count} consulta{count === 1 ? "" : "s"}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
+                <div className="grid grid-cols-7 gap-1.5">
+                  {cells.map((d) => {
+                    const key = toDateKey(d);
+                    const inMonth = d.getMonth() === viewMonth.getMonth();
+                    const count = byDay.get(key) ?? 0;
+                    const selected = key === selectedKey;
+                    const bg = densityColor(count, maxCount);
+                    const showTip = hoverKey === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => pickDay(d)}
+                        onMouseEnter={() => setHoverKey(key)}
+                        onMouseLeave={() => setHoverKey(null)}
+                        className={`relative aspect-square rounded-xl text-sm font-semibold transition duration-200 ${
+                          selected
+                            ? "ring-2 ring-primary ring-offset-1 ring-offset-card"
+                            : "hover:ring-1 hover:ring-primary/30"
+                        } ${inMonth ? "text-text-strong" : "text-muted/50"}`}
+                        style={{ backgroundColor: bg }}
+                        title={`${count} consulta${count === 1 ? "" : "s"}`}
+                      >
+                        {d.getDate()}
+                        {showTip ? (
+                          <span className="pointer-events-none absolute -top-8 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full bg-text-strong px-2.5 py-1 text-[11px] font-medium text-white shadow-[var(--shadow-soft)]">
+                            {count === 0
+                              ? "Livre"
+                              : `${count} consulta${count === 1 ? "" : "s"}`}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
 
-              <div className="mt-2 flex items-center justify-between text-xs text-muted">
-                <span>Menos consultas</span>
-                <span
-                  className="mx-2 h-2 flex-1 rounded-full"
-                  style={{
-                    background: "linear-gradient(90deg, #fff, #ff8a8c, #b53a3d)",
-                  }}
-                />
-                <span>Mais consultas</span>
-              </div>
-
-              <div className="mt-5 grid gap-3 sm:grid-cols-3">
-                <label className="block space-y-1.5">
-                  <span className="text-sm font-medium text-text-strong">
-                    Duração (min)
+                <div className="mt-3 flex items-center gap-4 text-xs text-muted">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-3 w-3 rounded-md"
+                      style={{ backgroundColor: densityColor(0, 1) }}
+                    />
+                    Livre
                   </span>
-                  <input
-                    type="number"
-                    min={5}
-                    step={5}
-                    max={720}
-                    className="w-full rounded-2xl border border-input-border bg-input-bg px-3 py-2.5 text-sm text-text outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-                    value={durationMin || ""}
-                    onChange={(e) => onDurationChange(e.target.value)}
-                  />
-                </label>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-3 w-3 rounded-md"
+                      style={{ backgroundColor: densityColor(1, 1) }}
+                    />
+                    Cheio
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <p className="mb-2 text-sm font-medium text-text-strong">Duração</p>
+                <div className="flex flex-wrap gap-2">
+                  {DURATION_PRESETS.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => onDurationChange(String(m))}
+                      className={`rounded-full border px-4 py-2 text-sm font-semibold transition duration-200 ${
+                        durationMin === m
+                          ? "border-primary bg-primary text-on-primary shadow-[var(--shadow-soft)]"
+                          : "border-line bg-card text-muted hover:border-primary/40 hover:text-text-strong"
+                      }`}
+                    >
+                      {m} min
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-1.5">
                   <span className="text-sm font-medium text-text-strong">Início</span>
-                  <input
-                    type="time"
-                    step={300}
-                    className="w-full rounded-2xl border border-input-border bg-input-bg px-3 py-2.5 text-sm text-text outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-                    value={draftStart ? toTimeInputValue(draftStart) : ""}
-                    onChange={(e) => onStartTimeChange(e.target.value)}
-                  />
+                  <span className="relative block">
+                    <Clock3
+                      size={16}
+                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted"
+                      aria-hidden
+                    />
+                    <input
+                      type="time"
+                      step={300}
+                      className="date-input w-full rounded-2xl border border-input-border bg-input-bg py-2.5 pl-10 pr-4 text-sm text-text outline-none transition duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
+                      value={draftStart ? toTimeInputValue(draftStart) : ""}
+                      onChange={(e) => onStartTimeChange(e.target.value)}
+                    />
+                  </span>
                 </label>
                 <label className="block space-y-1.5">
                   <span className="text-sm font-medium text-text-strong">Término</span>
-                  <input
-                    type="time"
-                    step={300}
-                    className="w-full rounded-2xl border border-input-border bg-input-bg px-3 py-2.5 text-sm text-text outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-                    value={draftEnd ? toTimeInputValue(draftEnd) : ""}
-                    onChange={(e) => onEndTimeChange(e.target.value)}
-                  />
+                  <span className="relative block">
+                    <Clock3
+                      size={16}
+                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted"
+                      aria-hidden
+                    />
+                    <input
+                      type="time"
+                      step={300}
+                      className="date-input w-full rounded-2xl border border-input-border bg-input-bg py-2.5 pl-10 pr-4 text-sm text-text outline-none transition duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
+                      value={draftEnd ? toTimeInputValue(draftEnd) : ""}
+                      onChange={(e) => onEndTimeChange(e.target.value)}
+                    />
+                  </span>
                 </label>
               </div>
 
-              <div className="mt-2 flex flex-wrap gap-2">
-                {[30, 45, 60, 90, 120].map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => onDurationChange(String(m))}
-                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
-                      durationMin === m
-                        ? "border-primary bg-primary-soft text-primary"
-                        : "border-line bg-soft text-muted hover:border-primary/40"
-                    }`}
-                  >
-                    {formatDuration(m)}
-                  </button>
-                ))}
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="px-2.5 py-1 text-xs"
-                  onClick={() => placeEarliest(selectedDay, Math.max(5, durationMin), free)}
-                >
-                  Primeiro horário livre
-                </Button>
-              </div>
-
-              <div className="mt-3 space-y-3">
+              <div className="space-y-3">
                 <label className="block space-y-1.5">
-                  <span className="text-sm font-medium text-text-strong">
-                    Unidade · {orgName}
-                  </span>
-                  <select
-                    className="w-full rounded-2xl border border-input-border bg-input-bg px-3 py-2.5 text-sm text-text outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  <span className="text-sm font-medium text-text-strong">Unidade</span>
+                  <SoftSelect
+                    aria-label="Unidade"
                     value={selectedCareSiteId}
-                    onChange={(e) => {
-                      unitTouchedRef.current = true;
-                      setSelectedCareSiteId(e.target.value);
-                    }}
                     disabled={sitesForOrg.length === 0 || workplace.isLoading}
-                  >
-                    {sitesForOrg.length === 0 ? (
-                      <option value="">Nenhuma unidade nesta organização</option>
-                    ) : (
-                      sitesForOrg.map((site) => (
-                        <option key={site.id} value={site.id}>
-                          {site.name}
-                          {site.city ? ` · ${site.city}` : ""}
-                        </option>
-                      ))
-                    )}
-                  </select>
+                    placeholder="Nenhuma unidade nesta organização"
+                    options={
+                      sitesForOrg.length === 0
+                        ? []
+                        : sitesForOrg.map((site) => ({
+                            value: site.id,
+                            label: site.name,
+                            description: [site.city, orgName].filter(Boolean).join(" · ") || undefined,
+                          }))
+                    }
+                    onChange={(id) => {
+                      unitTouchedRef.current = true;
+                      setSelectedCareSiteId(id);
+                    }}
+                  />
                 </label>
                 {mode.kind === "create" ? (
                   <Field
                     label="Título (opcional)"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Retorno, avaliação…"
+                    placeholder="Ex: Retorno"
                   />
                 ) : null}
               </div>
 
-              {placeHint ? (
-                <p className="mt-3 text-xs text-muted">{placeHint}</p>
-              ) : null}
-
-              {draftValid && fit ? (
-                <div
-                  className={`mt-3 rounded-2xl border px-3 py-2 text-sm ${
-                    fits
-                      ? "border-success/30 bg-success-soft/50 text-success"
-                      : "border-danger/30 bg-danger-soft/50 text-danger"
-                  }`}
-                >
-                  {fits ? (
-                    <>
-                      Cabe no intervalo livre
-                      {fit.gap
-                        ? ` (${formatTime(fit.gap.start)}–${formatTime(fit.gap.end)})`
-                        : ""}
-                      {fit.slackMinutes > 0
-                        ? ` · sobram ${formatDuration(fit.slackMinutes)}`
-                        : ""}
-                      .
-                    </>
-                  ) : (
-                    <>
-                      Não cabe neste espaço
-                      {fit.shortfallMinutes > 0
-                        ? ` — faltam ${formatDuration(fit.shortfallMinutes)}`
-                        : ""}
-                      {fit.gap
-                        ? ` (livre: ${formatTime(fit.gap.start)}–${formatTime(fit.gap.end)}, ${formatDuration(
-                            durationMinutes(fit.gap.start, fit.gap.end),
-                          )})`
-                        : ""}
-                      .
-                    </>
-                  )}
-                </div>
+              {placeHint ? <p className="text-xs text-muted">{placeHint}</p> : null}
+              {draftValid && fit && !fits ? (
+                <p className="rounded-2xl border border-danger/25 bg-danger-soft/60 px-4 py-2.5 text-sm text-danger">
+                  Horário sobrepõe outra consulta
+                  {fit.shortfallMinutes > 0
+                    ? ` · faltam ${formatDuration(fit.shortfallMinutes)}`
+                    : ""}
+                  .
+                </p>
               ) : null}
             </div>
 
-            <div>
-              <h3 className="text-sm font-semibold text-text-strong">
-                Linha do tempo ·{" "}
-                {selectedDay.toLocaleDateString("pt-BR", {
-                  weekday: "short",
-                  day: "numeric",
-                  month: "short",
-                })}
-              </h3>
-              <p className="mt-0.5 text-xs text-muted">
-                Arraste a seleção · alças para início/fim · verde = cabe · vermelho = falta
-                tempo
-              </p>
+            {/* Right: day timeline */}
+            <aside className="rounded-[1.25rem] border border-line/70 bg-soft/50 p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold capitalize text-text-strong">
+                  {dayTitle}
+                </h3>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="!min-h-9 px-3.5 py-2 text-xs"
+                  onClick={() =>
+                    placeEarliest(selectedDay, Math.max(5, durationMin), free)
+                  }
+                >
+                  Primeiro horário livre
+                </Button>
+              </div>
 
               {agenda.isLoading ? (
-                <p className="mt-3 text-sm text-muted">Carregando agenda…</p>
+                <p className="text-sm text-muted">Carregando agenda…</p>
               ) : (
                 <DayTimeline
                   day={selectedDay}
                   busy={busy.filter((b) => b.consultation.id !== excludeId)}
                   free={free}
-                  durationMin={Math.max(5, durationMin)}
                   draftStart={draftValid ? draftStart : null}
                   draftEnd={draftValid ? draftEnd : null}
                   fits={fits}
-                  shortfallMinutes={fit?.shortfallMinutes ?? 0}
                   onPickFree={clickFreeGap}
                   onChangeRange={onTimelineRange}
                 />
               )}
-            </div>
+            </aside>
           </div>
         </div>
 
-        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
+        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line/70 px-5 py-4 sm:px-6">
           <Button type="button" variant="ghost" onClick={onClose} disabled={save.isPending}>
             Fechar
           </Button>
@@ -750,22 +763,18 @@ function DayTimeline({
   day,
   busy,
   free,
-  durationMin,
   draftStart,
   draftEnd,
   fits,
-  shortfallMinutes,
   onPickFree,
   onChangeRange,
 }: {
   day: Date;
   busy: BusyBlock[];
   free: FreeInterval[];
-  durationMin: number;
   draftStart: Date | null;
   draftEnd: Date | null;
   fits: boolean;
-  shortfallMinutes: number;
   onPickFree: (gap: FreeInterval) => void;
   onChangeRange: (start: Date, end: Date) => void;
 }) {
@@ -879,8 +888,8 @@ function DayTimeline({
   for (let h = WORK_START_HOUR; h <= WORK_END_HOUR; h++) hours.push(h);
 
   return (
-    <div className="mt-3 flex gap-2 select-none">
-      <div className="relative w-12 shrink-0 text-[11px] font-medium text-muted" style={{ height }}>
+    <div className="flex gap-2 select-none">
+      <div className="relative w-11 shrink-0 text-[11px] font-medium text-muted" style={{ height }}>
         {hours.map((h) => {
           const top = ((h * 60 - workStartMin) / totalMinutes) * 100;
           return (
@@ -897,7 +906,7 @@ function DayTimeline({
 
       <div
         ref={trackRef}
-        className="relative min-w-0 flex-1 overflow-hidden rounded-2xl border border-line bg-soft/30"
+        className="relative min-w-0 flex-1 overflow-hidden rounded-2xl border border-line/60 bg-card"
         style={{ height }}
       >
         {hours.slice(0, -1).map((h) => {
@@ -905,8 +914,29 @@ function DayTimeline({
           return (
             <div
               key={h}
-              className="pointer-events-none absolute inset-x-0 border-t border-line/60"
+              className="pointer-events-none absolute inset-x-0 border-t border-line/50"
               style={{ top: `${top}%` }}
+            />
+          );
+        })}
+
+        {/* Invisible free gaps for click-to-place */}
+        {free.map((gap) => {
+          const mins = durationMinutes(gap.start, gap.end);
+          if (mins < 1) return null;
+          return (
+            <button
+              key={`${gap.start.toISOString()}-${gap.end.toISOString()}`}
+              type="button"
+              onClick={() => onPickFree(gap)}
+              className="absolute inset-x-1 z-[2] rounded-xl transition hover:bg-primary/5"
+              style={{
+                top: `${topPct(gap.start)}%`,
+                height: `${heightPct(gap.start, gap.end)}%`,
+                minHeight: mins < 20 ? 20 : undefined,
+              }}
+              title={`Livre ${formatTime(gap.start)}–${formatTime(gap.end)}`}
+              aria-label={`Intervalo livre ${formatTime(gap.start)} até ${formatTime(gap.end)}`}
             />
           );
         })}
@@ -916,92 +946,37 @@ function DayTimeline({
           const end = new Date(Math.min(b.end.getTime(), workEnd.getTime()));
           if (end <= start) return null;
           const mins = durationMinutes(start, end);
+          const tone = busyTone(
+            b.consultation.patientId || b.consultation.id || b.consultation.patientName || "x",
+          );
+          const label =
+            b.consultation.patientName || b.consultation.title || "Paciente";
           return (
             <div
               key={b.consultation.id}
-              className="pointer-events-none absolute inset-x-1.5 z-[1] overflow-hidden rounded-xl border border-danger/25 bg-danger-soft px-2 py-1 shadow-sm"
+              className="pointer-events-none absolute inset-x-1.5 z-[3] overflow-hidden rounded-xl px-2.5 py-1.5"
               style={{
                 top: `${topPct(start)}%`,
                 height: `${heightPct(start, end)}%`,
                 minHeight: mins < 25 ? 22 : undefined,
+                backgroundColor: tone.bg,
+                border: `1px solid ${tone.border}`,
+                color: tone.text,
               }}
             >
-              <p className="truncate text-[11px] font-semibold text-danger">
-                {formatTime(start)}–{formatTime(end)}
+              <p className="truncate text-[11px] font-semibold">
+                {formatTime(start)} {label}
               </p>
-              {mins >= 35 ? (
-                <p className="truncate text-[10px] text-danger/80">
-                  {b.consultation.patientName || b.consultation.title || "Ocupado"}
-                </p>
-              ) : null}
             </div>
-          );
-        })}
-
-        {free.map((gap) => {
-          const mins = durationMinutes(gap.start, gap.end);
-          if (mins < 1) return null;
-          const canFit = mins >= durationMin;
-          return (
-            <button
-              key={`${gap.start.toISOString()}-${gap.end.toISOString()}`}
-              type="button"
-              onClick={() => onPickFree(gap)}
-              className={`absolute inset-x-1.5 z-[2] flex flex-col items-start justify-center overflow-hidden rounded-xl border border-dashed px-2 py-1 text-left transition ${
-                canFit
-                  ? "border-success/45 bg-success-soft/40 hover:bg-success-soft/70"
-                  : "border-danger/35 bg-danger-soft/25 hover:bg-danger-soft/40"
-              }`}
-              style={{
-                top: `${topPct(gap.start)}%`,
-                height: `${heightPct(gap.start, gap.end)}%`,
-                minHeight: mins < 20 ? 20 : undefined,
-              }}
-              title={
-                canFit
-                  ? `Livre ${formatTime(gap.start)}–${formatTime(gap.end)} · cabe ${formatDuration(durationMin)}`
-                  : `Livre ${formatTime(gap.start)}–${formatTime(gap.end)} · faltam ${formatDuration(durationMin - mins)}`
-              }
-            >
-              {mins >= 25 ? (
-                <>
-                  <span
-                    className={`text-[11px] font-semibold ${
-                      canFit ? "text-success" : "text-danger"
-                    }`}
-                  >
-                    {canFit ? "Livre" : "Curto"} · {formatTime(gap.start)}–
-                    {formatTime(gap.end)}
-                  </span>
-                  {mins >= 40 ? (
-                    <span
-                      className={`text-[10px] ${canFit ? "text-success/80" : "text-danger/80"}`}
-                    >
-                      {canFit
-                        ? `${formatDuration(mins)} · cabe a consulta`
-                        : `só ${formatDuration(mins)} · faltam ${formatDuration(durationMin - mins)}`}
-                    </span>
-                  ) : null}
-                </>
-              ) : (
-                <span
-                  className={`text-[10px] font-semibold ${
-                    canFit ? "text-success" : "text-danger"
-                  }`}
-                >
-                  {canFit ? "Livre" : "Curto"}
-                </span>
-              )}
-            </button>
           );
         })}
 
         {draftStart && draftEnd && draftEnd > draftStart ? (
           <div
-            className={`absolute inset-x-1 z-[5] flex flex-col overflow-hidden rounded-xl border-2 shadow-md ${
+            className={`absolute inset-x-1 z-[5] flex flex-col overflow-hidden rounded-xl shadow-[var(--shadow-soft)] ${
               fits
-                ? "border-success bg-success/25"
-                : "border-danger bg-danger/25"
+                ? "bg-primary text-on-primary"
+                : "border-2 border-danger bg-danger/20 text-danger"
             }`}
             style={{
               top: `${topPct(draftStart)}%`,
@@ -1011,44 +986,26 @@ function DayTimeline({
             }}
           >
             <div
-              className={`flex h-2.5 cursor-ns-resize items-center justify-center ${
-                fits ? "bg-success/40" : "bg-danger/40"
-              }`}
+              className="flex h-2 cursor-ns-resize items-center justify-center opacity-70"
               onPointerDown={(e) => onPointerDown("resize-start", e)}
               title="Arrastar início"
             >
-              <span className="h-0.5 w-8 rounded-full bg-white/80" />
+              <span className="h-0.5 w-7 rounded-full bg-white/70" />
             </div>
             <div
-              className="flex min-h-0 flex-1 cursor-grab flex-col justify-center px-2 active:cursor-grabbing"
+              className="flex min-h-0 flex-1 cursor-grab flex-col justify-center px-2.5 active:cursor-grabbing"
               onPointerDown={(e) => onPointerDown("move", e)}
             >
-              <p
-                className={`truncate text-[11px] font-bold ${
-                  fits ? "text-success" : "text-danger"
-                }`}
-              >
-                {formatTime(draftStart)}–{formatTime(draftEnd)} ·{" "}
-                {formatDuration(durationMinutes(draftStart, draftEnd))}
+              <p className="truncate text-[11px] font-bold">
+                {formatTime(draftStart)} a {formatTime(draftEnd)} Nova consulta
               </p>
-              {!fits && shortfallMinutes > 0 ? (
-                <p className="truncate text-[10px] font-semibold text-danger">
-                  Faltam {formatDuration(shortfallMinutes)}
-                </p>
-              ) : fits ? (
-                <p className="truncate text-[10px] font-medium text-success/90">
-                  Encaixa neste intervalo
-                </p>
-              ) : null}
             </div>
             <div
-              className={`flex h-2.5 cursor-ns-resize items-center justify-center ${
-                fits ? "bg-success/40" : "bg-danger/40"
-              }`}
+              className="flex h-2 cursor-ns-resize items-center justify-center opacity-70"
               onPointerDown={(e) => onPointerDown("resize-end", e)}
               title="Arrastar término"
             >
-              <span className="h-0.5 w-8 rounded-full bg-white/80" />
+              <span className="h-0.5 w-7 rounded-full bg-white/70" />
             </div>
           </div>
         ) : null}

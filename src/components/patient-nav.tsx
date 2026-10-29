@@ -48,11 +48,11 @@ export function PatientNav({
   const base = `/patients/${patientId}`;
 
   return (
-    <nav
-      aria-label="Seções do paciente"
-      className="mb-6 w-full rounded-2xl bg-primary p-1.5 shadow-[var(--shadow-card)]"
-    >
-      <div role="tablist" className="grid grid-cols-2 gap-1 sm:grid-cols-4">
+    <nav aria-label="Seções do paciente" className="mb-6 min-w-0">
+      <div
+        role="tablist"
+        className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-line/80 bg-soft/80 p-1 shadow-[var(--shadow-soft)]"
+      >
         {SECTIONS.map((tab) => {
           const href = withEmbed(`${base}${tab.href}`, embed);
           const active = tab.match(base, pathname);
@@ -62,10 +62,10 @@ export function PatientNav({
               href={href}
               role="tab"
               aria-selected={active}
-              className={`rounded-xl px-3 py-3 text-center text-sm font-semibold transition-all duration-200 ease-out sm:text-base ${
+              className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition duration-200 ease-out ${
                 active
-                  ? "bg-sidebar-active text-sidebar-active-text shadow-sm"
-                  : "text-on-primary/80 hover:bg-white/10 hover:text-on-primary"
+                  ? "bg-card text-primary shadow-[var(--shadow-soft)]"
+                  : "text-muted hover:text-text-strong"
               }`}
             >
               {tab.label}

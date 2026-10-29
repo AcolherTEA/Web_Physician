@@ -5,7 +5,7 @@ import { FormEvent, useState } from "react";
 import { useParams } from "next/navigation";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Button, EmptyState, ErrorText, Field, PageHeader } from "@/components/ui";
+import { Button, EmptyState, ErrorText, Field, PageHeader, SoftSelect } from "@/components/ui";
 import {
   deleteMedication,
   listAdministrations,
@@ -88,7 +88,7 @@ export default function MedicationsPage() {
       <ErrorText>{error}</ErrorText>
       <ErrorText>{meds.error ? authErrorMessage(meds.error) : null}</ErrorText>
 
-      <section className="mb-6 grid gap-3 sm:grid-cols-4">
+      <section className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           ["Conforme prescrito", adherence.asPlanned],
           ["Puladas", adherence.skipped],
@@ -112,15 +112,12 @@ export default function MedicationsPage() {
           <Field label="Dose" value={dose} onChange={(e) => setDose(e.target.value)} placeholder="ex.: 1" />
           <label className="block space-y-1.5">
             <span className="text-sm font-medium text-text-strong">Unidade</span>
-            <select
-              className="w-full rounded-xl border border-input-border bg-input-bg px-3 py-2.5 text-sm"
+            <SoftSelect
+              aria-label="Unidade da dose"
               value={doseUnit}
-              onChange={(e) => setDoseUnit(e.target.value)}
-            >
-              {DOSE_UNITS.map((u) => (
-                <option key={u} value={u}>{u}</option>
-              ))}
-            </select>
+              onChange={setDoseUnit}
+              options={DOSE_UNITS.map((u) => ({ value: u, label: u }))}
+            />
           </label>
           <Field
             label="Horários (HH:mm separados por vírgula)"
@@ -173,8 +170,8 @@ export default function MedicationsPage() {
       ) : !(admins.data?.length) ? (
         <EmptyState>Nenhuma administração registrada.</EmptyState>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-[var(--shadow-card)]">
-          <table className="w-full text-left text-sm">
+        <div className="overflow-x-auto rounded-2xl border border-line bg-card shadow-[var(--shadow-card)]">
+          <table className="w-full min-w-[28rem] text-left text-sm">
             <thead className="border-b border-line bg-soft text-xs uppercase text-muted">
               <tr>
                 <th className="px-4 py-3">Quando</th>

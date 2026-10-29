@@ -33,7 +33,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="rounded-2xl border border-line bg-card p-6 shadow-[var(--shadow-card)] sm:p-8">
+    <div className="rounded-[1.5rem] border border-line/80 bg-card p-6 shadow-[var(--shadow-card)] sm:p-8">
       <p className="text-xs font-semibold uppercase tracking-wide text-muted">Acolher TEA</p>
       <h1 className="mt-1 font-display text-3xl font-semibold text-text-strong">Entrar</h1>
       <p className="mt-1 text-sm text-muted">Painel do médico</p>

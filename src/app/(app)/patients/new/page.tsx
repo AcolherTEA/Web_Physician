@@ -17,8 +17,8 @@ const selectClass =
 function normalizeCaregiverQuery(raw: string) {
   const trimmed = raw.trim();
   const digits = trimmed.replace(/\D/g, "");
-  // CPF completo (com ou sem máscara) → envia só dígitos para o hash no backend
-  if (digits.length === 11 && /^[\d.\-\s]+$/.test(trimmed)) {
+  // CPF completo ou trecho (≥3 dígitos, com ou sem máscara) → só dígitos
+  if (digits.length >= 3 && /^[\d.\-\s]+$/.test(trimmed)) {
     return digits;
   }
   return trimmed;
@@ -27,7 +27,7 @@ function normalizeCaregiverQuery(raw: string) {
 function canSearchCaregiver(q: string) {
   if (!q) return false;
   const digits = q.replace(/\D/g, "");
-  return digits.length === 11 || q.length >= 2;
+  return digits.length >= 3 || q.length >= 2;
 }
 
 export default function NewPatientPage() {

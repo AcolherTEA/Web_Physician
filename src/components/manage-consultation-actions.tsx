@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Clock3, X } from "lucide-react";
 import { useState } from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -22,6 +23,7 @@ type Props = {
   consultation: Consultation;
   patientId: string;
   compact?: boolean;
+  iconsOnly?: boolean;
 };
 
 function shiftTimes(c: Consultation, deltaMinutes: number) {
@@ -40,6 +42,7 @@ export function ManageConsultationActions({
   consultation: c,
   patientId,
   compact = false,
+  iconsOnly = false,
 }: Props) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +92,65 @@ export function ManageConsultationActions({
 
   const busy = reschedule.isPending || cancel.isPending;
 
+  const dialogs = (
+    <>
+      <ConfirmDialog
+        open={cancelOpen}
+        title="Cancelar consulta?"
+        description={`A consulta “${c.title?.trim() || "Consulta médica"}” será marcada como cancelada.`}
+        confirmLabel="Cancelar consulta"
+        cancelLabel="Manter"
+        danger
+        busy={cancel.isPending}
+        onCancel={() => setCancelOpen(false)}
+        onConfirm={() => cancel.mutate()}
+      />
+
+      <ScheduleConsultationModal
+        open={rescheduleOpen}
+        mode={
+          rescheduleOpen
+            ? { kind: "reschedule", patientId, consultation: c }
+            : null
+        }
+        onClose={() => setRescheduleOpen(false)}
+      />
+    </>
+  );
+
+  if (iconsOnly) {
+    return (
+      <div className="flex items-center gap-1">
+        {error ? (
+          <span className="sr-only" role="alert">
+            {error}
+          </span>
+        ) : null}
+        <button
+          type="button"
+          className="rounded-full p-2 text-muted transition duration-200 hover:bg-soft hover:text-text-strong disabled:opacity-50"
+          disabled={busy}
+          onClick={() => setRescheduleOpen(true)}
+          title="Reagendar"
+          aria-label="Reagendar"
+        >
+          <Clock3 size={16} strokeWidth={1.75} />
+        </button>
+        <button
+          type="button"
+          className="rounded-full p-2 text-muted transition duration-200 hover:bg-danger-soft hover:text-danger disabled:opacity-50"
+          disabled={busy}
+          onClick={() => setCancelOpen(true)}
+          title="Cancelar"
+          aria-label="Cancelar consulta"
+        >
+          <X size={16} strokeWidth={1.75} />
+        </button>
+        {dialogs}
+      </div>
+    );
+  }
+
   return (
     <div className={compact ? "space-y-1" : "space-y-2"}>
       <ErrorText>{error}</ErrorText>
@@ -132,28 +194,7 @@ export function ManageConsultationActions({
           Cancelar
         </Button>
       </div>
-
-      <ConfirmDialog
-        open={cancelOpen}
-        title="Cancelar consulta?"
-        description={`A consulta “${c.title?.trim() || "Consulta médica"}” será marcada como cancelada.`}
-        confirmLabel="Cancelar consulta"
-        cancelLabel="Manter"
-        danger
-        busy={cancel.isPending}
-        onCancel={() => setCancelOpen(false)}
-        onConfirm={() => cancel.mutate()}
-      />
-
-      <ScheduleConsultationModal
-        open={rescheduleOpen}
-        mode={
-          rescheduleOpen
-            ? { kind: "reschedule", patientId, consultation: c }
-            : null
-        }
-        onClose={() => setRescheduleOpen(false)}
-      />
+      {dialogs}
     </div>
   );
 }

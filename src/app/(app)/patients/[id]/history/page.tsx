@@ -16,6 +16,7 @@ import {
 import {
   listAdministrations,
   listDiaryHistory,
+  listMedications,
   listOutcomeCatalog,
   type Administration,
 } from "@/lib/api/clinical";
@@ -24,6 +25,16 @@ import { useAuthStore } from "@/stores/auth-store";
 
 type Tab = "diary" | "meds";
 type MedFilter = "ALL" | "PRESCRIBED" | "ADHOC";
+
+function medicationKey(a: Pick<Administration, "medicationId" | "medicationName">) {
+  if (a.medicationId) return `id:${a.medicationId}`;
+  const name = (a.medicationName || "").trim().toLowerCase();
+  return name ? `name:${name}` : "name:desconhecido";
+}
+
+function medicationLabel(a: Pick<Administration, "medicationName">) {
+  return (a.medicationName || "").trim() || "Medicamento";
+}
 
 function fillLabel(status: string, late: boolean) {
   const base =
@@ -94,6 +105,7 @@ function PatientHistoryInner() {
   const [tab, setTab] = useState<Tab>("diary");
   const [outcomeFilter, setOutcomeFilter] = useState<string[]>([]);
   const [medFilter, setMedFilter] = useState<MedFilter>("ALL");
+  const [medicationFilter, setMedicationFilter] = useState<string[]>([]);
 
   const diaryQuery = useQuery({
     queryKey: ["patient-history", patientId],
@@ -111,6 +123,12 @@ function PatientHistoryInner() {
     queryKey: ["administrations", patientId, "history"],
     queryFn: () => listAdministrations(patientId),
     enabled: !!session && !!patientId,
+  });
+
+  const medicationsQuery = useQuery({
+    queryKey: ["medications", patientId],
+    queryFn: () => listMedications(patientId),
+    enabled: !!session && !!patientId && tab === "meds",
   });
 
   const diaryItems = diaryQuery.data?.items ?? [];
@@ -137,24 +155,51 @@ function PatientHistoryInner() {
   }, [diaryItems, outcomeFilter]);
 
   const administrations = adminsQuery.data ?? [];
+
+  const medicationOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of medicationsQuery.data ?? []) {
+      const key = `id:${m.id}`;
+      map.set(key, m.name.trim() || "Medicamento");
+    }
+    for (const a of administrations) {
+      const key = medicationKey(a);
+      if (!map.has(key)) map.set(key, medicationLabel(a));
+    }
+    return Array.from(map.entries())
+      .map(([id, label]) => ({ id, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+  }, [medicationsQuery.data, administrations]);
+
   const filteredAdmins = useMemo(() => {
-    const sorted = [...administrations].sort(
+    let list = [...administrations].sort(
       (a, b) => new Date(b.administeredAt).getTime() - new Date(a.administeredAt).getTime(),
     );
-    if (medFilter === "ALL") return sorted;
-    if (medFilter === "ADHOC") return sorted.filter((a) => adminKind(a.status) === "ADHOC");
-    return sorted.filter((a) => adminKind(a.status) === "PRESCRIBED");
-  }, [administrations, medFilter]);
+    if (medFilter === "ADHOC") {
+      list = list.filter((a) => adminKind(a.status) === "ADHOC");
+    } else if (medFilter === "PRESCRIBED") {
+      list = list.filter((a) => adminKind(a.status) === "PRESCRIBED");
+    }
+    if (medicationFilter.length > 0) {
+      const set = new Set(medicationFilter);
+      list = list.filter((a) => set.has(medicationKey(a)));
+    }
+    return list;
+  }, [administrations, medFilter, medicationFilter]);
 
   const medCounts = useMemo(() => {
+    const base =
+      medicationFilter.length === 0
+        ? administrations
+        : administrations.filter((a) => new Set(medicationFilter).has(medicationKey(a)));
     let prescribed = 0;
     let adhoc = 0;
-    for (const a of administrations) {
+    for (const a of base) {
       if (adminKind(a.status) === "ADHOC") adhoc += 1;
       else prescribed += 1;
     }
-    return { prescribed, adhoc, all: administrations.length };
-  }, [administrations]);
+    return { prescribed, adhoc, all: base.length };
+  }, [administrations, medicationFilter]);
 
   return (
     <div>
@@ -242,20 +287,42 @@ function PatientHistoryInner() {
       ) : (
         <SectionCard
           title="Administrações"
-          description="Prescritas (plano) e avulsas registradas pelo cuidador."
+          description="Filtre por tipo e por uma ou mais medicações prescritas ou registradas."
           actions={
-            <SegmentedControl
-              value={medFilter}
-              onChange={setMedFilter}
-              options={[
-                { value: "ALL", label: `Todas (${medCounts.all})` },
-                { value: "PRESCRIBED", label: `Prescritas (${medCounts.prescribed})` },
-                { value: "ADHOC", label: `Avulsas (${medCounts.adhoc})` },
-              ]}
-            />
+            <div className="flex flex-col items-stretch gap-2 sm:items-end">
+              <SegmentedControl
+                value={medFilter}
+                onChange={setMedFilter}
+                options={[
+                  { value: "ALL", label: `Todas (${medCounts.all})` },
+                  { value: "PRESCRIBED", label: `Prescritas (${medCounts.prescribed})` },
+                  { value: "ADHOC", label: `Avulsas (${medCounts.adhoc})` },
+                ]}
+              />
+              {medicationOptions.length ? (
+                <ChipSelect
+                  title="Medicações"
+                  options={medicationOptions}
+                  values={medicationFilter}
+                  onChange={setMedicationFilter}
+                />
+              ) : null}
+            </div>
           }
         >
           <ErrorText>{adminsQuery.error ? authErrorMessage(adminsQuery.error) : null}</ErrorText>
+          {medicationFilter.length > 0 ? (
+            <p className="mb-3 text-xs text-muted">
+              Filtrando {medicationFilter.length} medicação(ões).{" "}
+              <button
+                type="button"
+                className="font-semibold text-primary underline-offset-2 hover:underline"
+                onClick={() => setMedicationFilter([])}
+              >
+                Limpar filtro
+              </button>
+            </p>
+          ) : null}
           {adminsQuery.isLoading ? (
             <p className="text-sm text-muted">Carregando administrações…</p>
           ) : !filteredAdmins.length ? (

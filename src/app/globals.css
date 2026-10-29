@@ -1,33 +1,35 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #f7f4ec;
-  --shell: #f3f0e8;
+  --bg: #f3f6f4;
+  --shell: #e8efec;
   --card: #ffffff;
-  --soft: #ebe7dc;
-  --sidebar: #0b3d42;
-  --sidebar-muted: #8aa3a6;
-  --sidebar-hover: rgba(255, 255, 255, 0.06);
-  --sidebar-active: #d8efe8;
-  --sidebar-active-text: #0b3d42;
-  --primary: #0b4f56;
-  --primary-dark: #083d43;
-  --primary-soft: #e4f2ef;
+  --soft: #eef3f1;
+  --sidebar: #0c3d3c;
+  --sidebar-muted: #8fb0ad;
+  --sidebar-hover: rgba(255, 255, 255, 0.08);
+  --sidebar-active: #e8f3f1;
+  --sidebar-active-text: #0c3d3c;
+  --primary: #0d5552;
+  --primary-dark: #0a433f;
+  --primary-soft: #e2f0ee;
   --on-primary: #ffffff;
-  --text: #1c2c30;
-  --text-strong: #0f1e22;
-  --muted: #6b7c80;
-  --line: #e0ddd3;
+  --text: #1e3331;
+  --text-strong: #102524;
+  --muted: #6a807c;
+  --line: #d7e2df;
   --input-bg: #ffffff;
-  --input-border: #c9cfc8;
-  --danger: #b53a3d;
-  --danger-soft: #f8e8e8;
-  --amber: #c9852a;
-  --amber-soft: #f8efd9;
-  --success: #1a9b86;
-  --success-soft: #ddf3ee;
-  --shadow-card: 0 1px 2px rgba(15, 30, 34, 0.04), 0 8px 24px rgba(15, 30, 34, 0.05);
-  --radius-card: 1rem;
+  --input-border: #c5d4d0;
+  --danger: #c45b5b;
+  --danger-soft: #fbeeee;
+  --amber: #c48a3a;
+  --amber-soft: #f8f0e4;
+  --success: #2a9a82;
+  --success-soft: #e4f5f0;
+  --shadow-card: 0 1px 2px rgba(16, 37, 36, 0.04), 0 8px 24px rgba(16, 37, 36, 0.06);
+  --shadow-soft: 0 2px 12px rgba(16, 37, 36, 0.05);
+  --radius-card: 1.25rem;
+  --radius-control: 9999px;
 }
 
 @theme inline {
@@ -56,9 +58,9 @@
   --color-amber-soft: var(--amber-soft);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
-  --font-sans: var(--font-dm-sans);
-  --font-display: var(--font-source-serif);
-  --font-mono: var(--font-dm-mono);
+  --font-sans: var(--font-ibm-plex-sans);
+  --font-display: var(--font-literata);
+  --font-mono: var(--font-ibm-plex-mono);
   --shadow-card: var(--shadow-card);
 }
 
@@ -66,6 +68,43 @@ body {
   background: var(--shell);
   color: var(--text);
   font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+/* Native date/time controls — soft look aligned with the rest of the UI */
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"],
+.date-input {
+  color-scheme: light;
+  min-height: 2.75rem;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="time"]::-webkit-calendar-picker-indicator,
+input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.55;
+  padding: 0.15rem;
+  border-radius: 0.5rem;
+  transition: opacity 150ms ease-out, background-color 150ms ease-out;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator:hover,
+input[type="time"]::-webkit-calendar-picker-indicator:hover,
+input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 0.9;
+  background-color: var(--primary-soft);
+}
+
+input[type="date"]::-webkit-datetime-edit,
+input[type="time"]::-webkit-datetime-edit,
+input[type="datetime-local"]::-webkit-datetime-edit {
+  padding: 0;
+}
+
+input[type="date"]::-webkit-datetime-edit-fields-wrapper,
+input[type="time"]::-webkit-datetime-edit-fields-wrapper {
+  padding: 0;
 }
 
 .font-display {
@@ -91,9 +130,7 @@ body {
   .panel-fade-in {
     animation: none;
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
