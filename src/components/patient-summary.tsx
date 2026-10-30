@@ -194,7 +194,7 @@ export function PatientSummary({ patient }: { patient: PatientDetail }) {
       .filter((t): t is NonNullable<typeof t> => !!t && t.tone !== "flat")
       .sort((a, b) => (a.tone === "down" ? 0 : 1) - (b.tone === "down" ? 0 : 1))
       .slice(0, 2);
-    return { cycles: complete + partial, complete, crises, meds, trends };
+    return { cycles: complete + partial, complete, crises, meds, trends, fill: data.diaryFill };
   }, [analyticsQuery.data]);
 
   const { next, last } = lastAndNext(pageContent(consultationsQuery.data));
@@ -287,11 +287,19 @@ export function PatientSummary({ patient }: { patient: PatientDetail }) {
         <SummaryCard href={`${base}/analysis`} icon={Activity} title={`Últimos ${DAYS} dias`} cta="Ver análises">
           {analyticsQuery.isLoading ? (
             <Loading />
-          ) : !period || period.cycles === 0 ? (
+          ) : !period || (period.cycles === 0 && !period.fill?.expected) ? (
             <Muted>Sem registros do diário no período.</Muted>
           ) : (
             <dl>
-              <Metric label="Diário completo" value={pct(period.complete, period.cycles)} />
+              <Metric
+                label="Diário preenchido"
+                value={
+                  period.fill?.expected
+                    ? `${pct(period.fill.filled, period.fill.expected)} · ${period.fill.filled} de ${period.fill.expected}`
+                    : "—"
+                }
+              />
+              <Metric label="Registros completos" value={pct(period.complete, period.cycles)} />
               <Metric label="Adesão à medicação" value={pct(period.meds.ok, period.meds.all)} />
               <Metric label="Crises no diário" value={String(period.crises)} />
               {period.trends.map((t) => (

@@ -232,11 +232,17 @@ export type AnalyticsMedicationSeries = {
   }>;
 };
 
+export type DiaryFill = {
+  expected: number;
+  filled: number;
+};
+
 export type PatientAnalytics = {
   from: string;
   to: string;
   series: AnalyticsSeriesPoint[];
   frequency: AnalyticsFrequencyPoint[];
+  diaryFill: DiaryFill;
   medications: AnalyticsMedicationSeries[];
   fields: AnalyticsFieldMeta[];
 };

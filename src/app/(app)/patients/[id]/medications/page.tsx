@@ -10,6 +10,7 @@ import { useToast } from "@/components/toast";
 import { Badge, Button, EmptyState, Field, PageHeader, SoftSelect } from "@/components/ui";
 import {
   deleteMedication,
+  getInsights,
   listAdministrations,
   listMedications,
   saveMedication,
@@ -49,6 +50,11 @@ export default function MedicationsPage() {
   const admins = useQuery({
     queryKey: ["administrations", patientId, from, to],
     queryFn: () => listAdministrations(patientId, from, to, { size: MAX_PAGE_SIZE }),
+    enabled: !!session && !!patientId,
+  });
+  const insights = useQuery({
+    queryKey: ["insights", patientId, from, to],
+    queryFn: () => getInsights(patientId, from, to),
     enabled: !!session && !!patientId,
   });
 
@@ -92,7 +98,7 @@ export default function MedicationsPage() {
   }
 
   const adminRows = pageContent(admins.data);
-  const adherence = summarizeAdherence(adminRows);
+  const adherence = insights.data?.medicationAdherence;
   const truncated = (admins.data?.totalElements ?? 0) > adminRows.length;
 
   if (meds.isLoading) return <PageSkeleton variant="list" />;
@@ -111,10 +117,10 @@ export default function MedicationsPage() {
 
       <section className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
-          ["Conforme prescrito", adherence.asPlanned],
-          ["Puladas", adherence.skipped],
-          ["Dose diferente", adherence.different],
-          ["Avulsas", adherence.adhoc],
+          ["Conforme prescrito", adherence?.asPlanned ?? "—"],
+          ["Puladas", adherence?.skipped ?? "—"],
+          ["Dose diferente", adherence?.different ?? "—"],
+          ["Avulsas", adherence?.adhoc ?? "—"],
         ].map(([label, value]) => (
           <div key={label as string} className="rounded-2xl border border-line bg-card shadow-[var(--shadow-card)] p-4">
             <p className="text-xs uppercase tracking-wide text-muted">{label}</p>
@@ -250,11 +256,3 @@ function MedicationCard({ med, onDelete }: { med: Medication; onDelete: () => vo
   );
 }
 
-function summarizeAdherence(admins: Array<{ status: string }>) {
-  return {
-    asPlanned: admins.filter((a) => a.status === "AS_PLANNED").length,
-    skipped: admins.filter((a) => a.status === "SKIPPED").length,
-    different: admins.filter((a) => a.status === "DIFFERENT").length,
-    adhoc: admins.filter((a) => a.status === "ADHOC").length,
-  };
-}

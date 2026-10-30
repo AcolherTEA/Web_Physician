@@ -91,7 +91,7 @@ export function DatePickerButton({
             >
               <ChevronLeft size={18} />
             </button>
-            <p id={titleId} className="font-semibold capitalize text-text-strong">
+            <p id={titleId} className="font-semibold text-text-strong first-letter:uppercase">
               {monthLabel}
             </p>
             <button

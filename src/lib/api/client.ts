@@ -147,7 +147,11 @@ const ERROR_CODE_MAP: Record<string, string> = {
   VALIDATION_ERROR: "Revise os dados informados e tente de novo.",
   INVALID_RESET_CODE: "Código inválido ou expirado. Solicite um novo.",
   RATE_LIMITED: "Muitas tentativas. Aguarde um momento e tente de novo.",
+  CONSULTATION_SCHEDULE_IN_PAST: "Esse horário já passou. Escolha um horário a partir de agora.",
+  CONSULTATION_HAS_CONTENT: "A consulta já tem registros e não pode voltar a ficar agendada.",
 };
+
+const SERVER_MESSAGE_CODES = new Set(["CONSULTATION_SCHEDULE_CONFLICT"]);
 
 const STATUS_FALLBACK: Record<number, string> = {
   400: "Não foi possível salvar. Revise os dados e tente de novo.",
@@ -167,6 +171,10 @@ export function friendlyError(error: unknown): string {
   if (error instanceof ApiError) {
     const code = String(error.data.code ?? error.data.details?.[0] ?? "");
     if (code && ERROR_CODE_MAP[code]) return ERROR_CODE_MAP[code];
+    const serverText = error.data.message ?? error.data.detail;
+    if (SERVER_MESSAGE_CODES.has(code) && serverText) {
+      return serverText.endsWith(".") ? serverText : `${serverText}.`;
+    }
     if (STATUS_FALLBACK[error.status]) return STATUS_FALLBACK[error.status];
     return "Não foi possível concluir a operação. Tente de novo.";
   }

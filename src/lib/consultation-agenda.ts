@@ -109,6 +109,20 @@ export function countByDay(items: Consultation[]): Map<string, number> {
   return map;
 }
 
+export const WORKDAY_MINUTES = (WORK_END_HOUR - WORK_START_HOUR) * 60;
+
+export function bookedMinutesByDay(items: Consultation[]): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const c of items) {
+    const start = plannedStart(c);
+    const end = plannedEnd(c);
+    if (!start || !end || !occupiesSchedule(c)) continue;
+    const key = toDateKey(start);
+    map.set(key, (map.get(key) ?? 0) + durationMinutes(start, end));
+  }
+  return map;
+}
+
 export function densityColor(count: number, max: number) {
   // empty → cream; busy → soft coral → deep rose (calendar density)
   if (count <= 0 || max <= 0) return "rgb(252, 247, 240)";

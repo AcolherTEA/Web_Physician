@@ -32,6 +32,7 @@ import {
   completeConsultation,
   getConsultation,
   reopenConsultation,
+  revertStartConsultation,
   startConsultation,
   updateConsultation,
   uploadConsultationAttachment,
@@ -157,6 +158,17 @@ function ConsultationDetailEditor({
     onError: (err) => setError(authErrorMessage(err)),
   });
 
+  const revertStart = useMutation({
+    mutationFn: () => revertStartConsultation(patientId, consultationId),
+    onSuccess: async () => {
+      setError(null);
+      await queryClient.invalidateQueries({ queryKey: ["consultation", patientId, consultationId] });
+      await queryClient.invalidateQueries({ queryKey: ["consultations", patientId] });
+      await queryClient.invalidateQueries({ queryKey: ["my-consultations"] });
+    },
+    onError: (err) => setError(authErrorMessage(err)),
+  });
+
   const reopen = useMutation({
     mutationFn: () => reopenConsultation(patientId, consultationId),
     onSuccess: async () => {
@@ -204,6 +216,14 @@ function ConsultationDetailEditor({
             m.originConsultationId === consultationId || m.lastConsultationId === consultationId,
         );
   const consultFiles: AttachmentMeta[] = attachments.filter((a) => a.entityId === consultationId);
+  const canRevertStart =
+    c.status === "IN_PROGRESS" &&
+    !dirty &&
+    !c.anamnesis &&
+    !c.recommendations &&
+    !c.clinicalNotes &&
+    linkedMeds.length === 0 &&
+    consultFiles.length === 0;
 
   async function saveDraft(): Promise<boolean> {
     try {
@@ -235,6 +255,16 @@ function ConsultationDetailEditor({
                 label="Iniciar consulta"
               />
             ) : null}
+            {canRevertStart ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => revertStart.mutate()}
+                disabled={revertStart.isPending}
+              >
+                {revertStart.isPending ? "Desfazendo…" : "Desfazer início"}
+              </Button>
+            ) : null}
             {c?.status === "COMPLETED" ? (
               <Button
                 type="button"
@@ -245,7 +275,7 @@ function ConsultationDetailEditor({
                 {reopen.isPending ? "Reabrindo…" : "Editar consulta"}
               </Button>
             ) : null}
-            {editable ? (
+            {c?.status === "IN_PROGRESS" ? (
               <Button
                 type="button"
                 variant="accent"
@@ -412,14 +442,16 @@ function ConsultationDetailEditor({
               <Button type="submit" disabled={save.isPending}>
                 Salvar rascunho
               </Button>
-              <Button
-                type="button"
-                variant="accent"
-                onClick={() => complete.mutate()}
-                disabled={complete.isPending}
-              >
-                Salvar e concluir
-              </Button>
+              {c.status === "IN_PROGRESS" ? (
+                <Button
+                  type="button"
+                  variant="accent"
+                  onClick={() => complete.mutate()}
+                  disabled={complete.isPending}
+                >
+                  Salvar e concluir
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </form>

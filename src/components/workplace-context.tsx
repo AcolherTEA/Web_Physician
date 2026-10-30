@@ -173,7 +173,7 @@ export function WorkplaceTopBar({ collapseProgress }: { collapseProgress: number
       aria-hidden={!interactive}
     >
       <div
-        className="flex h-[78px] flex-col gap-3 px-4 pt-3 sm:flex-row sm:items-end sm:gap-4 sm:px-6"
+        className="flex h-[78px] flex-row items-end gap-3 px-4 pt-3 sm:gap-4 sm:px-6"
         style={fadeStyle}
       >
         <label className="min-w-0 flex-1 space-y-1">

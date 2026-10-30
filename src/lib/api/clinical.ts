@@ -1,5 +1,6 @@
 import { apiFetch, apiFetchRaw } from "./client";
 import { appendPageParams, type PageResponse } from "./pagination";
+import type { DiaryFill } from "./patients";
 
 export type Medication = {
   id: string;
@@ -44,6 +45,7 @@ export type PatientInsights = {
     pendingOrLate: number;
     completionRate: number;
   };
+  diaryFill: DiaryFill;
   byOutcome: Array<{
     outcomeCode: string;
     outcomeName: string;

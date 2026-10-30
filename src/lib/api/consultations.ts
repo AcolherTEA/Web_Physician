@@ -105,6 +105,13 @@ export function startConsultation(patientId: string, consultationId: string) {
   );
 }
 
+export function revertStartConsultation(patientId: string, consultationId: string) {
+  return apiFetch<Consultation>(
+    `/api/v1/patients/${patientId}/consultations/${consultationId}/revert-start`,
+    { method: "POST" },
+  );
+}
+
 export function completeConsultation(patientId: string, consultationId: string) {
   return apiFetch<Consultation>(
     `/api/v1/patients/${patientId}/consultations/${consultationId}/complete`,

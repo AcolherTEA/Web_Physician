@@ -16,9 +16,11 @@ import { Button, ErrorText, Field, SoftSelect } from "@/components/ui";
 import { getPatient } from "@/lib/api/patients";
 import {
   SUGGESTED_DURATION_MINUTES,
+  WORKDAY_MINUTES,
   WORK_END_HOUR,
   WORK_START_HOUR,
   addDays,
+  bookedMinutesByDay,
   atMinutesOnDay,
   busyBlocksForDay,
   combineDayAndTime,
@@ -222,13 +224,11 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
     enabled: true,
   });
 
-  const items = agenda.data ?? [];
+  const items = useMemo(() => agenda.data ?? [], [agenda.data]);
   const byDay = useMemo(() => countByDay(items), [items]);
-  const maxCount = useMemo(() => {
-    let m = 0;
-    for (const n of byDay.values()) m = Math.max(m, n);
-    return Math.max(m, 1);
-  }, [byDay]);
+  const minutesByDay = useMemo(() => bookedMinutesByDay(items), [items]);
+  const [openedAt] = useState(() => Date.now());
+  const todayStart = startOfLocalDay(new Date(openedAt)).getTime();
 
   const selectedDay = useMemo(() => parseDateKey(selectedKey), [selectedKey]);
   const busy = useMemo(
@@ -281,7 +281,7 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
 
   const PAST_TOLERANCE_MS = 60_000;
   const startsInPast =
-    !!draftStart && draftStart.getTime() < Date.now() - PAST_TOLERANCE_MS;
+    !!draftStart && draftStart.getTime() < openedAt - PAST_TOLERANCE_MS;
 
   /** Free of physician conflicts and fully inside a workday free gap; not in the past. */
   const scheduleOk = draftValid && !!fit?.fits && !overlapsBusy && !startsInPast;
@@ -548,7 +548,7 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
                   >
                     <ChevronLeft size={18} />
                   </button>
-                  <p className="font-semibold capitalize text-text-strong">{monthLabel}</p>
+                  <p className="font-semibold text-text-strong first-letter:uppercase">{monthLabel}</p>
                   <button
                     type="button"
                     className="rounded-full p-2 text-text-strong transition hover:bg-soft"
@@ -575,12 +575,14 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
                     const inMonth = d.getMonth() === viewMonth.getMonth();
                     const count = byDay.get(key) ?? 0;
                     const selected = key === selectedKey;
-                    const bg = densityColor(count, maxCount);
+                    const bg = densityColor(minutesByDay.get(key) ?? 0, WORKDAY_MINUTES);
                     const showTip = hoverKey === key;
+                    const past = d.getTime() < todayStart;
                     return (
                       <button
                         key={key}
                         type="button"
+                        disabled={past}
                         onClick={() => pickDay(d)}
                         onMouseEnter={() => setHoverKey(key)}
                         onMouseLeave={() => setHoverKey(null)}
@@ -588,7 +590,7 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
                           selected
                             ? "ring-2 ring-primary ring-offset-1 ring-offset-card"
                             : "hover:ring-1 hover:ring-primary/30"
-                        } ${inMonth ? "text-text-strong" : "text-muted/50"}`}
+                        } ${inMonth ? "text-text-strong" : "text-muted/50"} disabled:cursor-not-allowed disabled:opacity-40`}
                         style={{ backgroundColor: bg }}
                         title={`${count} consulta${count === 1 ? "" : "s"}`}
                       >
@@ -743,7 +745,7 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
             {/* Right: day timeline */}
             <aside className="rounded-[1.25rem] border border-line/70 bg-soft/50 p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold capitalize text-text-strong">
+                <h3 className="text-sm font-semibold text-text-strong first-letter:uppercase">
                   {dayTitle}
                 </h3>
                 <Button
@@ -758,6 +760,13 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
                 </Button>
               </div>
 
+              {!agenda.isLoading &&
+              !free.some((gap) => durationMinutes(gap.start, gap.end) >= Math.max(5, durationMin)) ? (
+                <p className="mb-3 rounded-2xl border border-line/70 bg-card px-3 py-2 text-xs text-muted">
+                  Sem horário livre de {formatDuration(Math.max(5, durationMin))} neste dia. Escolha outro dia
+                  ou uma duração menor.
+                </p>
+              ) : null}
               {agenda.isLoading ? (
                 <p className="text-sm text-muted">Carregando agenda…</p>
               ) : (

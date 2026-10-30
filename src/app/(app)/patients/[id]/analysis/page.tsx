@@ -37,6 +37,7 @@ import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
 import {
   beforeAfterMean,
   fieldSeriesLabel,
+  fillRate,
   rateInsight,
   trendInsight,
 } from "@/lib/analytics-insights";
@@ -51,6 +52,7 @@ import {
   getPatientAnalytics,
   type AnalyticsFieldMeta,
 } from "@/lib/api/patients";
+import { higherIsBetter } from "@/lib/distribution";
 import { daysAgoKeyFortaleza, todayKeyFortaleza } from "@/lib/fortaleza-date";
 import { useAuthStore } from "@/stores/auth-store";
 
@@ -221,7 +223,7 @@ function AnalysisPageContent() {
         const pts = (data?.series ?? [])
           .filter((p) => p.fieldCode === f.fieldCode && p.valueNumber != null)
           .map((p) => ({ at: p.at, value: p.valueNumber as number }));
-        return trendInsight(fieldSeriesLabel(f), pts);
+        return trendInsight(fieldSeriesLabel(f), pts, higherIsBetter(f.fieldCode));
       })
       .filter(Boolean) as Array<{ text: string; tone: "up" | "down" | "flat" }>;
   }, [data, lineFields]);
@@ -259,12 +261,13 @@ function AnalysisPageContent() {
       },
       { c: 0, p: 0, l: 0 },
     );
-    const den = total.c + total.p + total.l;
+    const cycles = total.c + total.p;
     return [
-      rateInsight("Completos", total.c, den),
-      rateInsight("Atrasados", total.l, den),
+      data ? rateInsight("Preenchido", data.diaryFill.filled, data.diaryFill.expected) : null,
+      rateInsight("Completos", total.c, cycles),
+      rateInsight("Atrasados", total.l, cycles),
     ].filter(Boolean) as Array<{ text: string; tone: "flat" }>;
-  }, [freqChart]);
+  }, [freqChart, data]);
 
   const medChart = useMemo(() => {
     if (!data) return [];
@@ -404,12 +407,12 @@ function AnalysisPageContent() {
         if (!med || !cut || cut < from || cut > to) continue;
         const ba = beforeAfterMean(pts, cut);
         if (!ba) continue;
-        const tone =
-          ba.deltaPct > 2 ? "up" : ba.deltaPct < -2 ? "down" : "flat";
+        const changed = Math.abs(ba.deltaPct) > 2;
+        const improved = ba.deltaPct > 0 === higherIsBetter(fieldCode);
         results.push({
           key: `${fieldCode}-${medId}`,
-          text: `Após ${med.name}: ${fieldSeriesLabel(meta)} ${ba.before} → ${ba.after} (${ba.deltaPct > 0 ? "+" : ""}${ba.deltaPct}%)`,
-          tone,
+          text: `Após ${med.name}: ${fieldSeriesLabel(meta)} ${ba.before} → ${ba.after} (${ba.deltaPct > 0 ? "+" : ""}${ba.deltaPct}%)${changed ? ` · ${improved ? "melhorou" : "piorou"}` : ""}`,
+          tone: !changed ? "flat" : improved ? "up" : "down",
         });
       }
     }
@@ -561,12 +564,22 @@ function AnalysisPageContent() {
               <div className="space-y-5 print:space-y-4">
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                   <MetricCard
-                    label="Conclusão do diário"
-                    value={`${Math.round(insights.diary.completionRate * 100)}%`}
+                    label="Preenchimento"
+                    value={
+                      fillRate(insights.diaryFill) != null
+                        ? `${fillRate(insights.diaryFill)}%`
+                        : "—"
+                    }
+                    hint={
+                      insights.diaryFill.expected > 0
+                        ? `${insights.diaryFill.filled} de ${insights.diaryFill.expected} esperados`
+                        : "nada esperado no período"
+                    }
                   />
                   <MetricCard
                     label="Completos"
-                    value={insights.diary.complete}
+                    value={`${Math.round(insights.diary.completionRate * 100)}%`}
+                    hint={`${insights.diary.complete} de ${insights.diary.complete + insights.diary.partial} registros`}
                   />
                   <MetricCard
                     label="Crises no diário"
@@ -855,7 +868,7 @@ function AnalysisPageContent() {
 
                 <ChartPanel
                   title="Frequência de preenchimento"
-                  description="Ciclos completos, parciais e atrasados por dia."
+                  description="Ciclos completos e parciais por dia; em vermelho, quantos deles foram preenchidos com atraso."
                   insights={freqInsights}
                   detailChart={
                     freqChart.length === 0 ? (
@@ -884,21 +897,24 @@ function AnalysisPageContent() {
                           <Legend wrapperStyle={{ fontSize: 12 }} />
                           <Bar
                             dataKey="completo"
+                            name="Completos"
                             fill="#0B4F56"
                             radius={4}
                             stackId="a"
                           />
                           <Bar
                             dataKey="parcial"
+                            name="Parciais"
                             fill="#6B7C80"
                             radius={4}
                             stackId="a"
                           />
                           <Bar
                             dataKey="atrasado"
+                            name="Atrasados"
                             fill="#B53A3D"
                             radius={4}
-                            stackId="a"
+                            stackId="late"
                           />
                         </BarChart>
                       </ChartBox>
@@ -931,21 +947,24 @@ function AnalysisPageContent() {
                         <Legend wrapperStyle={{ fontSize: 12 }} />
                         <Bar
                           dataKey="completo"
+                          name="Completos"
                           fill="#0B4F56"
                           radius={4}
                           stackId="a"
                         />
                         <Bar
                           dataKey="parcial"
+                          name="Parciais"
                           fill="#6B7C80"
                           radius={4}
                           stackId="a"
                         />
                         <Bar
                           dataKey="atrasado"
+                          name="Atrasados"
                           fill="#B53A3D"
                           radius={4}
-                          stackId="a"
+                          stackId="late"
                         />
                       </BarChart>
                     </ChartBox>
