@@ -1,6 +1,8 @@
 import { apiFetch, apiFetchRaw } from "./client";
 import { appendPageParams, type PageResponse } from "./pagination";
 
+export type MedicationCourseType = "CONTINUOUS" | "FIXED_DAYS";
+
 export type Medication = {
   id: string;
   name: string;
@@ -8,6 +10,10 @@ export type Medication = {
   doseUnit?: string | null;
   notes?: string | null;
   active: boolean;
+  courseType?: MedicationCourseType | null;
+  durationDays?: number | null;
+  startsAt?: string | null;
+  endsAt?: string | null;
   source?: string | null;
   prescribedBy?: string | null;
   scheduleMode?: string | null;
@@ -108,10 +114,15 @@ export type AttachmentMeta = {
 export type AuditEvent = {
   id: string;
   occurredAt: string;
+  actorUserId?: string | null;
   actorRole?: string | null;
+  patientId?: string | null;
   entityType: string;
+  entityId?: string | null;
   action: string;
   summary?: string | null;
+  /** JSON string com detalhes (dose, active, etc.). */
+  payload?: string | null;
 };
 
 export type ClinicalNote = {
@@ -127,6 +138,9 @@ export type SaveMedicationBody = {
   doseUnit?: string;
   notes?: string;
   active?: boolean;
+  courseType?: MedicationCourseType;
+  durationDays?: number;
+  startsAt?: string;
   scheduleMode: string;
   times?: string[];
   timesPerDay?: number;
@@ -321,8 +335,16 @@ export async function downloadAttachment(patientId: string, attachmentId: string
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-export function listAudit(patientId: string) {
-  return apiFetch<AuditEvent[]>(`/api/v1/patients/${patientId}/audit`);
+export function listAudit(
+  patientId: string,
+  params?: { from?: string; to?: string; entityType?: string },
+) {
+  const qs = new URLSearchParams();
+  if (params?.from) qs.set("from", params.from);
+  if (params?.to) qs.set("to", params.to);
+  if (params?.entityType) qs.set("entityType", params.entityType);
+  const q = qs.toString();
+  return apiFetch<AuditEvent[]>(`/api/v1/patients/${patientId}/audit${q ? `?${q}` : ""}`);
 }
 
 export function listClinicalNotes(patientId: string) {

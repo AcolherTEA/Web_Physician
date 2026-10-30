@@ -29,6 +29,7 @@ import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
 import {
   createConsultation,
   listConsultations,
+  reopenConsultation,
   startConsultation,
   type Consultation,
   type ConsultationStatus,
@@ -155,6 +156,17 @@ export default function ConsultationsPage() {
     mutationFn: (id: string) => startConsultation(patientId, id),
     onSuccess: async (c) => {
       await queryClient.invalidateQueries({ queryKey: ["consultations", patientId] });
+      router.push(`/patients/${patientId}/consultations/${c.id}`);
+    },
+    onError: (err) => setError(authErrorMessage(err)),
+  });
+
+  const reopen = useMutation({
+    mutationFn: (id: string) => reopenConsultation(patientId, id),
+    onSuccess: async (c) => {
+      setError(null);
+      await queryClient.invalidateQueries({ queryKey: ["consultations", patientId] });
+      await queryClient.invalidateQueries({ queryKey: ["my-consultations"] });
       router.push(`/patients/${patientId}/consultations/${c.id}`);
     },
     onError: (err) => setError(authErrorMessage(err)),
@@ -297,6 +309,8 @@ export default function ConsultationsPage() {
                       now={now}
                       onStart={() => start.mutate(c.id)}
                       starting={start.isPending}
+                      onEdit={() => reopen.mutate(c.id)}
+                      editing={reopen.isPending && reopen.variables === c.id}
                     />
                   ))}
                 </div>
@@ -324,12 +338,16 @@ function ConsultationTimelineRow({
   now,
   onStart,
   starting,
+  onEdit,
+  editing,
 }: {
   consultation: Consultation;
   patientId: string;
   now: Date;
   onStart: () => void;
   starting: boolean;
+  onEdit: () => void;
+  editing: boolean;
 }) {
   const router = useRouter();
   const href = `/patients/${patientId}/consultations/${c.id}`;
@@ -424,6 +442,16 @@ function ConsultationTimelineRow({
             {c.status === "IN_PROGRESS" ? (
               <Button type="button" onClick={openConsultation}>
                 Continuar
+              </Button>
+            ) : null}
+            {c.status === "COMPLETED" ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={onEdit}
+                disabled={editing}
+              >
+                {editing ? "Reabrindo…" : "Editar"}
               </Button>
             ) : null}
           </div>

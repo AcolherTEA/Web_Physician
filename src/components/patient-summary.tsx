@@ -14,9 +14,10 @@ import { useMemo, type ReactNode } from "react";
 
 import { Skeleton } from "@/components/skeleton";
 import { Badge } from "@/components/ui";
-import { fieldSeriesLabel, isoDayLabel, scoreTrend } from "@/lib/analytics-insights";
+import { isoDayLabel } from "@/lib/analytics-insights";
 import {
   getAttentionInbox,
+  getInsights,
   listClinicalNotes,
   listMedications,
 } from "@/lib/api/clinical";
@@ -24,10 +25,10 @@ import { listConsultations, type Consultation } from "@/lib/api/consultations";
 import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
 import { getPatientAnalytics, type PatientDetail } from "@/lib/api/patients";
 import { attentionReasons } from "@/lib/attention-reasons";
+import { buildClinicalNarratives } from "@/lib/clinical-narratives";
 import { SUPPORT_LEVEL_LABEL } from "@/lib/clinical-labels";
-import { higherIsBetter } from "@/lib/distribution";
 import { daysAgoKeyFortaleza, todayKeyFortaleza } from "@/lib/fortaleza-date";
-import { formatDoseDisplay } from "@/lib/medication-schedule";
+import { formatCourseLabel, formatDoseDisplay } from "@/lib/medication-schedule";
 import { useAuthStore } from "@/stores/auth-store";
 
 const DAYS = 30;
@@ -145,6 +146,11 @@ export function PatientSummary({ patient }: { patient: PatientDetail }) {
     queryFn: () => getPatientAnalytics(patientId, { from, to }),
     enabled,
   });
+  const insightsQuery = useQuery({
+    queryKey: ["insights", patientId, from, to, "summary"],
+    queryFn: () => getInsights(patientId, from, to),
+    enabled,
+  });
   const consultationsQuery = useQuery({
     queryKey: ["consultations", patientId],
     queryFn: () => listConsultations(patientId, { size: MAX_PAGE_SIZE }),
@@ -160,41 +166,37 @@ export function PatientSummary({ patient }: { patient: PatientDetail }) {
   const reasons = attention ? attentionReasons(attention) : [];
   const activeMeds = (medsQuery.data ?? []).filter((m) => m.active);
 
+  const narratives = useMemo(
+    () =>
+      buildClinicalNarratives({
+        insights: insightsQuery.data,
+        analytics: analyticsQuery.data,
+      }).slice(0, 3),
+    [insightsQuery.data, analyticsQuery.data],
+  );
+
   const period = useMemo(() => {
     const data = analyticsQuery.data;
     if (!data) return null;
     let complete = 0;
     let partial = 0;
     let crises = 0;
+    let intercurrences = 0;
     for (const f of data.frequency) {
       complete += f.complete;
       partial += f.partial;
       if (f.outcomeCode === "CRISIS") crises += f.complete + f.partial;
+      if (f.outcomeCode === "INTERCURRENCE") intercurrences += f.complete + f.partial;
     }
     const meds = data.medications.reduce(
       (acc, m) => {
         acc.ok += m.asPlanned;
-        acc.all += m.asPlanned + m.skipped + m.different;
+        acc.all += m.asPlanned + m.skipped + m.different + (m.adhoc ?? 0);
         return acc;
       },
       { ok: 0, all: 0 },
     );
-    // Até 2 tendências relevantes (pioras primeiro), só com respostas suficientes.
-    const trends = data.fields
-      .filter((f) => f.fieldType === "LIKERT")
-      .map((f) =>
-        scoreTrend(
-          fieldSeriesLabel(f),
-          data.series
-            .filter((p) => p.fieldCode === f.fieldCode && p.valueNumber != null)
-            .map((p) => ({ at: p.at, value: p.valueNumber as number })),
-          higherIsBetter(f.fieldCode),
-        ),
-      )
-      .filter((t): t is NonNullable<typeof t> => !!t && t.tone !== "flat")
-      .sort((a, b) => (a.tone === "down" ? 0 : 1) - (b.tone === "down" ? 0 : 1))
-      .slice(0, 2);
-    return { cycles: complete + partial, complete, crises, meds, trends };
+    return { cycles: complete + partial, complete, crises, intercurrences, meds };
   }, [analyticsQuery.data]);
 
   const { next, last } = lastAndNext(pageContent(consultationsQuery.data));
@@ -268,6 +270,7 @@ export function PatientSummary({ patient }: { patient: PatientDetail }) {
                       {doseLabel ? (
                         <span className="font-normal text-muted"> · {doseLabel}</span>
                       ) : null}
+                      <span className="font-normal text-muted"> · {formatCourseLabel(m)}</span>
                     </span>
                     {m.times?.length ? (
                       <span className="shrink-0 text-xs tabular-nums text-muted">
@@ -294,12 +297,13 @@ export function PatientSummary({ patient }: { patient: PatientDetail }) {
               <Metric label="Diário completo" value={pct(period.complete, period.cycles)} />
               <Metric label="Adesão à medicação" value={pct(period.meds.ok, period.meds.all)} />
               <Metric label="Crises no diário" value={String(period.crises)} />
-              {period.trends.map((t) => (
+              <Metric label="Intercorrências" value={String(period.intercurrences)} />
+              {narratives.map((n) => (
                 <p
-                  key={t.text}
-                  className={`mt-1.5 text-xs font-semibold ${t.tone === "down" ? "text-danger" : "text-success"}`}
+                  key={n.id}
+                  className="mt-1.5 text-xs font-semibold text-text-strong"
                 >
-                  {t.text}
+                  {n.title}: {n.body}
                 </p>
               ))}
             </dl>

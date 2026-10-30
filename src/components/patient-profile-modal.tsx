@@ -42,7 +42,11 @@ export function PatientProfileModal({ patientId, open, onClose, initialPath = ""
   if (!open) return null;
 
   const profilePath = `/patients/${patientId}${initialPath}`;
-  const src = `${profilePath}?embed=1`;
+  // Absolute same-origin URL avoids ambiguous localhost resolution in the iframe.
+  const src =
+    typeof window !== "undefined"
+      ? `${window.location.origin}${profilePath}?embed=1`
+      : `${profilePath}?embed=1`;
   const fullscreen = mode === "fullscreen";
 
   function openAsPage() {

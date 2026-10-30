@@ -1,4 +1,9 @@
-import type { SaveMedicationBody } from "@/lib/api/clinical";
+import type { Medication, MedicationCourseType, SaveMedicationBody } from "@/lib/api/clinical";
+import {
+  dateKeyFortalezaFromIso,
+  formatDateKeyPt,
+  todayKeyFortaleza,
+} from "@/lib/fortaleza-date";
 
 export type ScheduleMode = "FIXED_TIMES" | "TIMES_PER_DAY" | "EVERY_N_HOURS" | "PERIODS_OF_DAY";
 export type PeriodOfDay = "MORNING" | "AFTERNOON" | "EVENING" | "NIGHT";
@@ -53,6 +58,10 @@ export type PrescriptionDraft = {
   doseAmount: string;
   doseUnit: string;
   notes: string;
+  courseType: MedicationCourseType;
+  durationDays: number;
+  /** yyyy-mm-dd início do curso (calendário Fortaleza). */
+  startsOn: string;
   scheduleMode: ScheduleMode;
   intervalHours: number;
   timesPerDay: number;
@@ -68,12 +77,73 @@ export function emptyPrescriptionDraft(): PrescriptionDraft {
     doseAmount: "",
     doseUnit: "MG",
     notes: "",
+    courseType: "CONTINUOUS",
+    durationDays: 30,
+    startsOn: todayKeyFortaleza(),
     scheduleMode: "EVERY_N_HOURS",
     intervalHours: 8,
     timesPerDay: 2,
     anchorTime: "08:00",
     extraTimes: "",
     periods: ["MORNING", "NIGHT"],
+  };
+}
+
+/** Preview “até DD/MM/AAAA” a partir de startsOn + durationDays (ends = início + N dias). */
+export function previewCourseEndsOn(startsOn: string, durationDays: number): string | null {
+  const m = startsOn.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m || !durationDays || durationDays < 1) return null;
+  const start = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  start.setUTCDate(start.getUTCDate() + durationDays);
+  const y = start.getUTCFullYear();
+  const mo = String(start.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(start.getUTCDate()).padStart(2, "0");
+  return formatDateKeyPt(`${y}-${mo}-${d}`);
+}
+
+export function formatCourseLabel(med: {
+  courseType?: string | null;
+  durationDays?: number | null;
+  endsAt?: string | null;
+}): string {
+  if (med.courseType === "FIXED_DAYS" && med.durationDays) {
+    const until = med.endsAt
+      ? formatDateKeyPt(dateKeyFortalezaFromIso(med.endsAt))
+      : null;
+    return until
+      ? `${med.durationDays} dias · até ${until}`
+      : `${med.durationDays} dias`;
+  }
+  return "Uso contínuo";
+}
+
+export function draftFromMedication(med: Medication): PrescriptionDraft {
+  const times = (med.times ?? []).map((t) => t.slice(0, 5));
+  const anchor = times[0] || (med.anchorTime ? med.anchorTime.slice(0, 5) : "08:00");
+  const extra = times.slice(1).join(", ");
+  let doseAmount = (med.dose ?? "").trim();
+  const unit = med.doseUnit ?? "MG";
+  const unitMeta = DOSE_UNITS.find((u) => u.code === unit);
+  if (unitMeta && doseAmount.toLowerCase().endsWith(unitMeta.label.toLowerCase())) {
+    doseAmount = doseAmount.slice(0, -unitMeta.label.length).trim();
+  }
+  return {
+    key: med.id,
+    name: med.name,
+    doseAmount,
+    doseUnit: unit,
+    notes: med.notes ?? "",
+    courseType: med.courseType === "FIXED_DAYS" ? "FIXED_DAYS" : "CONTINUOUS",
+    durationDays: med.durationDays && med.durationDays > 0 ? med.durationDays : 30,
+    startsOn: med.startsAt
+      ? dateKeyFortalezaFromIso(med.startsAt)
+      : todayKeyFortaleza(),
+    scheduleMode: (med.scheduleMode as ScheduleMode) || "FIXED_TIMES",
+    intervalHours: med.intervalHours || 8,
+    timesPerDay: med.timesPerDay || Math.max(times.length, 2),
+    anchorTime: anchor,
+    extraTimes: extra,
+    periods: (med.periods as PeriodOfDay[]) || ["MORNING", "NIGHT"],
   };
 }
 
@@ -194,6 +264,18 @@ export function draftToSaveBody(
     doseUnit: amount ? draft.doseUnit : undefined,
     notes: draft.notes.trim() || undefined,
     active: true,
+    courseType: draft.courseType,
+    durationDays: draft.courseType === "FIXED_DAYS" ? draft.durationDays : undefined,
+    // Contínuo: omitir startsAt no update para o backend preservar o início existente.
+    startsAt:
+      draft.courseType === "FIXED_DAYS"
+        ? (() => {
+            const day = /^(\d{4})-(\d{2})-(\d{2})$/.test(draft.startsOn)
+              ? draft.startsOn
+              : todayKeyFortaleza();
+            return new Date(`${day}T12:00:00-03:00`).toISOString();
+          })()
+        : undefined,
     scheduleMode: draft.scheduleMode,
     anchorTime: anchor,
     consultationId,

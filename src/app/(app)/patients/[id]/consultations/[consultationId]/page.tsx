@@ -1,10 +1,14 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { UserRound } from "lucide-react";
 import { useParams } from "next/navigation";
 import { FormEvent, useState } from "react";
 
+import { ConsultationMedsPanel } from "@/components/consultation-meds-panel";
+import { ConsultationTrendStrip } from "@/components/consultation-trend-strip";
 import { ManageConsultationActions } from "@/components/manage-consultation-actions";
+import { PatientProfileModal } from "@/components/patient-profile-modal";
 import { PageSkeleton, QueryErrorState } from "@/components/skeleton";
 import { PrescriptionForm } from "@/components/prescription-form";
 import { StartConsultationButton } from "@/components/start-consultation-button";
@@ -12,7 +16,6 @@ import { UnsavedLeaveGuard } from "@/components/unsaved-leave-guard";
 import {
   Badge,
   Button,
-  EmptyState,
   ErrorText,
   Field,
   FileDropzone,
@@ -21,6 +24,7 @@ import {
 } from "@/components/ui";
 import { authErrorMessage } from "@/lib/api/client";
 import {
+  getInsights,
   listAttachments,
   listMedications,
   saveMedication,
@@ -38,7 +42,15 @@ import {
   type Consultation,
   type ConsultationStatus,
 } from "@/lib/api/consultations";
-import { formatDoseDisplay, scheduleModeLabel } from "@/lib/medication-schedule";
+import { getPatientAnalytics } from "@/lib/api/patients";
+import { daysAgoKeyFortaleza, todayKeyFortaleza } from "@/lib/fortaleza-date";
+import {
+  draftFromMedication,
+  draftToSaveBody,
+  formatCourseLabel,
+  formatDoseDisplay,
+  scheduleModeLabel,
+} from "@/lib/medication-schedule";
 import { useAuthStore } from "@/stores/auth-store";
 
 function statusLabel(status: ConsultationStatus) {
@@ -93,6 +105,7 @@ function ConsultationDetailEditor({
 }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
   const initial = consultationDraft(c);
   const [anamnesis, setAnamnesis] = useState(initial.anamnesis);
   const [recommendations, setRecommendations] = useState(initial.recommendations);
@@ -101,6 +114,19 @@ function ConsultationDetailEditor({
   const [savedSnapshot, setSavedSnapshot] = useState(initial);
 
   const editable = c.status === "IN_PROGRESS" || c.status === "SCHEDULED";
+  const from30 = daysAgoKeyFortaleza(30);
+  const to30 = todayKeyFortaleza();
+
+  const insightsQuery = useQuery({
+    queryKey: ["insights", patientId, from30, to30, "consult"],
+    queryFn: () => getInsights(patientId, from30, to30),
+    enabled: !!patientId,
+  });
+  const analyticsQuery = useQuery({
+    queryKey: ["patient-analytics", patientId, from30, to30, "consult"],
+    queryFn: () => getPatientAnalytics(patientId, { from: from30, to: to30 }),
+    enabled: !!patientId,
+  });
 
   const dirty =
     editable &&
@@ -169,15 +195,46 @@ function ConsultationDetailEditor({
   });
 
   const prescribe = useMutation({
-    mutationFn: async (bodies: SaveMedicationBody[]) => {
+    mutationFn: async ({
+      bodies,
+      medicationId,
+    }: {
+      bodies: SaveMedicationBody[];
+      medicationId?: string;
+    }) => {
       for (const body of bodies) {
-        await saveMedication(patientId, { ...body, consultationId });
+        await saveMedication(
+          patientId,
+          { ...body, consultationId },
+          medicationId,
+        );
       }
     },
     onSuccess: async () => {
       setError(null);
       await queryClient.invalidateQueries({ queryKey: ["consultation", patientId, consultationId] });
       await queryClient.invalidateQueries({ queryKey: ["medications", patientId] });
+      await queryClient.invalidateQueries({ queryKey: ["prescription-history", patientId] });
+    },
+    onError: (err) => setError(authErrorMessage(err)),
+  });
+
+  const suspendMed = useMutation({
+    mutationFn: async (medicationId: string) => {
+      const med = allMeds.find((m) => m.id === medicationId);
+      if (!med) throw new Error("Medicação não encontrada");
+      const saveBody = draftToSaveBody(draftFromMedication(med));
+      await saveMedication(
+        patientId,
+        { ...saveBody, active: false, consultationId },
+        medicationId,
+      );
+    },
+    onSuccess: async () => {
+      setError(null);
+      await queryClient.invalidateQueries({ queryKey: ["medications", patientId] });
+      await queryClient.invalidateQueries({ queryKey: ["consultation", patientId, consultationId] });
+      await queryClient.invalidateQueries({ queryKey: ["prescription-history", patientId] });
     },
     onError: (err) => setError(authErrorMessage(err)),
   });
@@ -203,6 +260,7 @@ function ConsultationDetailEditor({
           (m) =>
             m.originConsultationId === consultationId || m.lastConsultationId === consultationId,
         );
+  const activeMeds = allMeds.filter((m) => m.active);
   const consultFiles: AttachmentMeta[] = attachments.filter((a) => a.entityId === consultationId);
 
   async function saveDraft(): Promise<boolean> {
@@ -215,8 +273,23 @@ function ConsultationDetailEditor({
   }
 
   return (
-    <div>
+    <div className="relative pb-20">
       <UnsavedLeaveGuard dirty={dirty} onSave={saveDraft} />
+      <PatientProfileModal
+        patientId={patientId}
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        initialPath=""
+      />
+      <button
+        type="button"
+        onClick={() => setProfileOpen(true)}
+        className="fixed bottom-6 right-6 z-40 inline-flex h-14 w-14 items-center justify-center rounded-full bg-primary text-on-primary shadow-lg transition hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        aria-label="Abrir perfil do paciente"
+        title="Perfil do paciente"
+      >
+        <UserRound size={22} strokeWidth={1.75} />
+      </button>
       <PageHeader
         title={c?.title?.trim() || "Consulta"}
         display
@@ -341,48 +414,62 @@ function ConsultationDetailEditor({
           </SectionCard>
 
           <SectionCard
-            title="Prescrições nesta consulta"
-            description="Vários medicamentos, com os mesmos modos de frequência do app do cuidador."
+            title="Tendência rápida (30 dias)"
+            description="Sinais objetivos para conduzir a consulta sem depender só do relato."
           >
-            {linkedMeds.length === 0 ? (
-              <EmptyState>Nenhuma medicação vinculada ainda.</EmptyState>
-            ) : (
-              <ul className="mb-4 space-y-2">
-                {linkedMeds.map((m) => {
-                  const doseLabel = formatDoseDisplay(m.dose, m.doseUnit);
-                  return (
-                  <li
-                    key={m.id}
-                    className="rounded-xl border border-line bg-soft/50 px-3 py-2 text-sm"
-                  >
-                    <p className="font-semibold text-text-strong">
+            <ConsultationTrendStrip
+              patientId={patientId}
+              insights={insightsQuery.data}
+              analytics={analyticsQuery.data}
+              loading={insightsQuery.isLoading || analyticsQuery.isLoading}
+            />
+          </SectionCard>
+
+          <SectionCard
+            title="Medicações em uso"
+            description="Altere dose, horários ou curso; suspenda se necessário. Novas prescrições abaixo."
+          >
+            <ConsultationMedsPanel
+              patientId={patientId}
+              consultationId={consultationId}
+              activeMeds={activeMeds}
+              editable={editable}
+              pending={prescribe.isPending || suspendMed.isPending}
+              onSave={async (body, medicationId) => {
+                await prescribe.mutateAsync({ bodies: [body], medicationId });
+              }}
+              onSuspend={async (medicationId) => {
+                await suspendMed.mutateAsync(medicationId);
+              }}
+            />
+            {linkedMeds.length > 0 ? (
+              <div className="mt-4 border-t border-line pt-3">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                  Vinculadas a esta consulta
+                </p>
+                <ul className="space-y-1.5 text-sm text-muted">
+                  {linkedMeds.map((m) => (
+                    <li key={`linked-${m.id}`}>
                       {m.name}
-                      {doseLabel ? (
-                        <span className="font-normal text-muted">
-                          {" "}
-                          · {doseLabel}
-                        </span>
-                      ) : null}
-                    </p>
-                    <p className="text-xs text-muted">
-                      {scheduleModeLabel(m.scheduleMode)}
-                      {m.times?.length ? ` · ${m.times.map((t) => t.slice(0, 5)).join(", ")}` : ""}
-                      {m.intervalHours ? ` · a cada ${m.intervalHours}h` : ""}
+                      {formatDoseDisplay(m.dose, m.doseUnit)
+                        ? ` · ${formatDoseDisplay(m.dose, m.doseUnit)}`
+                        : ""}
                       {" · "}
-                      {m.active ? "Ativa" : "Inativa"}
+                      {formatCourseLabel(m)}
                       {m.originConsultationId === consultationId
                         ? " · prescrita aqui"
                         : " · alterada aqui"}
-                    </p>
-                  </li>
-                  );
-                })}
-              </ul>
-            )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {editable ? (
               <PrescriptionForm
                 pending={prescribe.isPending}
-                onSubmit={(bodies) => prescribe.mutateAsync(bodies)}
+                onSubmit={(bodies, medicationId) =>
+                  prescribe.mutateAsync({ bodies, medicationId })
+                }
               />
             ) : null}
           </SectionCard>

@@ -1,10 +1,12 @@
 "use client";
 
 import { Plus, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
+import { SoftDateField } from "@/components/soft-date-field";
 import { SoftTimeField } from "@/components/soft-time-field";
 import { Button, Field, SoftSelect } from "@/components/ui";
+import type { MedicationCourseType, SaveMedicationBody } from "@/lib/api/clinical";
 import {
   DOSE_UNITS,
   PERIOD_OPTIONS,
@@ -12,23 +14,43 @@ import {
   draftToSaveBody,
   emptyPrescriptionDraft,
   formatDoseDisplay,
+  previewCourseEndsOn,
   scheduleModeLabel,
   suggestTimes,
   type PeriodOfDay,
   type PrescriptionDraft,
   type ScheduleMode,
 } from "@/lib/medication-schedule";
-import type { SaveMedicationBody } from "@/lib/api/clinical";
 
 type Props = {
   pending?: boolean;
-  onSubmit: (bodies: SaveMedicationBody[]) => Promise<void> | void;
+  /** Prefill for edit mode. */
+  initialDraft?: PrescriptionDraft;
+  /** When set, submits a single medication update instead of a create queue. */
+  medicationId?: string;
+  submitLabel?: string;
+  onSubmit: (bodies: SaveMedicationBody[], medicationId?: string) => Promise<void> | void;
+  onCancel?: () => void;
 };
 
-export function PrescriptionForm({ pending, onSubmit }: Props) {
-  const [draft, setDraft] = useState<PrescriptionDraft>(emptyPrescriptionDraft);
+export function PrescriptionForm({
+  pending,
+  initialDraft,
+  medicationId,
+  submitLabel,
+  onSubmit,
+  onCancel,
+}: Props) {
+  const [draft, setDraft] = useState<PrescriptionDraft>(
+    () => initialDraft ?? emptyPrescriptionDraft(),
+  );
   const [queue, setQueue] = useState<PrescriptionDraft[]>([]);
   const [localError, setLocalError] = useState<string | null>(null);
+  const editing = !!medicationId;
+
+  useEffect(() => {
+    if (initialDraft) setDraft(initialDraft);
+  }, [initialDraft]);
 
   const suggested = useMemo(() => suggestTimes(draft), [draft]);
 
@@ -38,6 +60,9 @@ export function PrescriptionForm({ pending, onSubmit }: Props) {
 
   function validate(item: PrescriptionDraft) {
     if (!item.name.trim()) return "Informe o nome do medicamento.";
+    if (item.courseType === "FIXED_DAYS" && (item.durationDays < 1 || item.durationDays > 3650)) {
+      return "Duração deve ser entre 1 e 3650 dias.";
+    }
     if (item.scheduleMode === "EVERY_N_HOURS" && (item.intervalHours < 1 || item.intervalHours > 24)) {
       return "Intervalo deve ser entre 1 e 24 horas.";
     }
@@ -65,6 +90,16 @@ export function PrescriptionForm({ pending, onSubmit }: Props) {
   }
 
   async function submitAll() {
+    if (editing) {
+      const err = validate(draft);
+      if (err) {
+        setLocalError(err);
+        return;
+      }
+      setLocalError(null);
+      await onSubmit([draftToSaveBody(draft)], medicationId);
+      return;
+    }
     const items = [...queue];
     if (draft.name.trim() || items.length === 0) {
       const err = validate(draft);
@@ -96,8 +131,8 @@ export function PrescriptionForm({ pending, onSubmit }: Props) {
   }
 
   return (
-    <div className="space-y-4 border-t border-line pt-4">
-      {queue.length > 0 ? (
+    <div className={`space-y-4 ${editing ? "" : "border-t border-line pt-4"}`}>
+      {!editing && queue.length > 0 ? (
         <ul className="space-y-2">
           {queue.map((item) => (
             <li
@@ -113,6 +148,13 @@ export function PrescriptionForm({ pending, onSubmit }: Props) {
                 </p>
                 <p className="text-xs text-muted">
                   {scheduleModeLabel(item.scheduleMode)} · {suggestTimes(item).join(", ")}
+                  {item.courseType === "FIXED_DAYS"
+                    ? ` · ${item.durationDays} dias${
+                        previewCourseEndsOn(item.startsOn, item.durationDays)
+                          ? ` · até ${previewCourseEndsOn(item.startsOn, item.durationDays)}`
+                          : ""
+                      }`
+                    : " · contínuo"}
                 </p>
               </div>
               <Button
@@ -153,6 +195,43 @@ export function PrescriptionForm({ pending, onSubmit }: Props) {
             />
           </label>
         </div>
+
+        <label className="block space-y-1.5">
+          <span className="text-sm font-medium text-text-strong">Curso</span>
+          <SoftSelect
+            aria-label="Curso"
+            value={draft.courseType}
+            onChange={(v) => patch({ courseType: v as MedicationCourseType })}
+            options={[
+              { value: "CONTINUOUS", label: "Uso contínuo" },
+              { value: "FIXED_DAYS", label: "Por período (dias)" },
+            ]}
+          />
+        </label>
+        {draft.courseType === "FIXED_DAYS" ? (
+          <>
+            <Field
+              label="Duração (dias)"
+              type="number"
+              min={1}
+              max={3650}
+              value={String(draft.durationDays)}
+              onChange={(e) => patch({ durationDays: Number(e.target.value) || 30 })}
+            />
+            <SoftDateField
+              label="Início do curso"
+              value={draft.startsOn}
+              onChange={(iso) => patch({ startsOn: iso })}
+            />
+            <p className="sm:col-span-2 text-xs text-muted">
+              {previewCourseEndsOn(draft.startsOn, draft.durationDays)
+                ? `Curso até ${previewCourseEndsOn(draft.startsOn, draft.durationDays)} (calendário).`
+                : "Informe duração e data de início."}
+            </p>
+          </>
+        ) : (
+          <p className="self-end text-sm text-muted">Sem data de término automática.</p>
+        )}
 
         <label className="block space-y-1.5 sm:col-span-2">
           <span className="text-sm font-medium text-text-strong">Frequência</span>
@@ -276,19 +355,29 @@ export function PrescriptionForm({ pending, onSubmit }: Props) {
       {localError ? <p className="text-sm text-danger">{localError}</p> : null}
 
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="secondary" onClick={addToQueue} disabled={pending}>
-          <Plus size={16} />
-          Adicionar outro
-        </Button>
+        {!editing ? (
+          <Button type="button" variant="secondary" onClick={addToQueue} disabled={pending}>
+            <Plus size={16} />
+            Adicionar outro
+          </Button>
+        ) : null}
+        {onCancel ? (
+          <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
+            Cancelar
+          </Button>
+        ) : null}
         <Button type="button" onClick={() => void submitAll()} disabled={pending}>
           {pending
-            ? "Prescrevendo…"
-            : (() => {
-                const n = queue.length + (draft.name.trim() ? 1 : queue.length ? 0 : 1);
-                return n > 1
-                  ? `Prescrever ${n} medicamentos`
-                  : "Prescrever e vincular à consulta";
-              })()}
+            ? "Salvando…"
+            : submitLabel
+              ? submitLabel
+              : (() => {
+                  if (editing) return "Salvar alterações";
+                  const n = queue.length + (draft.name.trim() ? 1 : queue.length ? 0 : 1);
+                  return n > 1
+                    ? `Prescrever ${n} medicamentos`
+                    : "Prescrever e vincular à consulta";
+                })()}
         </Button>
       </div>
     </div>

@@ -40,6 +40,7 @@ import {
   rateInsight,
   trendInsight,
 } from "@/lib/analytics-insights";
+import { buildClinicalNarratives } from "@/lib/clinical-narratives";
 import {
   getInsights,
   listAdministrations,
@@ -122,13 +123,13 @@ function AnalysisPageContent() {
   const query = useQuery({
     queryKey: ["patient-analytics", patientId, from, to],
     queryFn: () => getPatientAnalytics(patientId, { from, to }),
-    enabled: !!session && !!patientId && tab !== "insights",
+    enabled: !!session && !!patientId,
   });
 
   const insightsQuery = useQuery({
     queryKey: ["insights", patientId, from, to],
     queryFn: () => getInsights(patientId, from, to),
-    enabled: !!session && !!patientId && tab === "insights",
+    enabled: !!session && !!patientId && (tab === "insights" || tab === "overview" || tab === "compare"),
   });
 
   const medsQuery = useQuery({
@@ -501,6 +502,30 @@ function AnalysisPageContent() {
       ]
     : [];
 
+  const clinicalNarratives = useMemo(
+    () =>
+      buildClinicalNarratives({
+        insights: insightsQuery.data,
+        analytics: data,
+      }),
+    [insightsQuery.data, data],
+  );
+
+  const narrativeStrip =
+    clinicalNarratives.length > 0 ? (
+      <div className="grid gap-2 sm:grid-cols-2">
+        {clinicalNarratives.slice(0, tab === "insights" ? 8 : 4).map((n) => (
+          <div
+            key={n.id}
+            className="rounded-2xl border border-line bg-soft/80 px-3 py-2.5 text-sm"
+          >
+            <p className="font-semibold text-text-strong">{n.title}</p>
+            <p className="mt-0.5 text-muted">{n.body}</p>
+          </div>
+        ))}
+      </div>
+    ) : null;
+
   return (
     <div className="min-w-0 space-y-5 overflow-x-hidden">
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
@@ -559,6 +584,14 @@ function AnalysisPageContent() {
               <EmptyState>Sem dados de insights.</EmptyState>
             ) : (
               <div className="space-y-5 print:space-y-4">
+                {narrativeStrip ? (
+                  <SectionCard
+                    title="Leitura clínica do período"
+                    description="Síntese automática a partir do diário, crises e adesão."
+                  >
+                    {narrativeStrip}
+                  </SectionCard>
+                ) : null}
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                   <MetricCard
                     label="Conclusão do diário"
@@ -679,6 +712,7 @@ function AnalysisPageContent() {
               />
             ) : tab === "overview" ? (
               <>
+                {narrativeStrip}
                 <ChartPanel
                   title="Campos do diário"
                   description="Séries numéricas do diário no período."
@@ -1142,6 +1176,7 @@ function AnalysisPageContent() {
             ) : (
               <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
                 <div className="min-w-0 space-y-4">
+                  {narrativeStrip}
                   <SectionCard
                     title="Comparar medicação × desfechos"
                     description="Overlay de séries com marcadores de prescrição e resumo antes/depois."

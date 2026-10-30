@@ -4,6 +4,7 @@ import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { monthGrid, startOfLocalDay, toDateKey } from "@/lib/consultation-agenda";
+import { todayKeyFortaleza } from "@/lib/fortaleza-date";
 
 const WEEKDAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
@@ -46,7 +47,8 @@ export function SoftDateField({
   const rootRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const selectedKey = value && parseIso(value) ? value : "";
-  const todayKey = toDateKey(new Date());
+  // Destacar “hoje” no calendário civil Fortaleza (mesmo fuso do backend).
+  const todayKey = todayKeyFortaleza();
 
   function toggleOpen() {
     setOpen((wasOpen) => {
