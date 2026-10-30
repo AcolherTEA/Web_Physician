@@ -1,10 +1,13 @@
-import { useAuthStore } from "@/stores/auth-store";
+import { readPersistedSession, withAuthRefreshLock } from "@/lib/auth-cross-tab";
+import { AUTH_STORAGE_KEY, useAuthStore } from "@/stores/auth-store";
 import type { ApiErrorBody, AuthTokensResponse } from "./types";
 
 const CLIENT_ID = "web-physician";
 const AUTH_PUBLIC_PATH_RE =
   /\/api\/v1\/(?:health|legal-terms\/|auth\/(?:register|login|consents|refresh|forgot-password|verify-reset-code|reset-password|google\/))/;
 const REFRESH_PATH = "/api/v1/auth/refresh";
+/** Access ainda válido se faltar mais que isto (evita refresh duplo entre abas). */
+const ACCESS_SKEW_MS = 30_000;
 
 export function getApiBaseUrl(): string {
   return (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080").replace(/\/$/, "");
@@ -22,28 +25,58 @@ export class ApiError extends Error {
 
 let refreshing: Promise<string> | null = null;
 
-async function refreshAccessToken(): Promise<string> {
-  const session = useAuthStore.getState().session;
-  if (!session?.refreshToken) return "";
-  refreshing ??= fetch(`${getApiBaseUrl()}${REFRESH_PATH}`, {
+async function postRefresh(refreshToken: string): Promise<AuthTokensResponse | null> {
+  const response = await fetch(`${getApiBaseUrl()}${REFRESH_PATH}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Client-Id": CLIENT_ID },
-    body: JSON.stringify({ refreshToken: session.refreshToken }),
-  })
-    .then(async (response) => {
-      if (!response.ok) {
-        if (response.status === 401 || response.status === 403) {
-          useAuthStore.getState().clearSession();
-        }
-        return "";
+    body: JSON.stringify({ refreshToken }),
+  });
+  if (!response.ok) return null;
+  return (await response.json()) as AuthTokensResponse;
+}
+
+async function refreshAccessToken(): Promise<string> {
+  if (refreshing) return refreshing;
+  refreshing = withAuthRefreshLock(async () => {
+    const persisted = readPersistedSession(AUTH_STORAGE_KEY);
+    if (persisted) {
+      const current = useAuthStore.getState().session;
+      if (
+        !current ||
+        current.refreshToken !== persisted.refreshToken ||
+        current.accessToken !== persisted.accessToken
+      ) {
+        useAuthStore.getState().setSession(persisted);
       }
-      const data = (await response.json()) as AuthTokensResponse;
-      useAuthStore.getState().setSessionFromResponse(data);
-      return data.accessToken;
-    })
-    .finally(() => {
-      refreshing = null;
-    });
+      if (persisted.expiresAt > Date.now() + ACCESS_SKEW_MS) {
+        return persisted.accessToken;
+      }
+    }
+
+    const session = useAuthStore.getState().session ?? persisted;
+    if (!session?.refreshToken) return "";
+
+    let data = await postRefresh(session.refreshToken);
+    if (!data) {
+      const afterFail = readPersistedSession(AUTH_STORAGE_KEY);
+      if (afterFail?.refreshToken && afterFail.refreshToken !== session.refreshToken) {
+        useAuthStore.getState().setSession(afterFail);
+        if (afterFail.expiresAt > Date.now() + ACCESS_SKEW_MS) {
+          return afterFail.accessToken;
+        }
+        data = await postRefresh(afterFail.refreshToken);
+      }
+    }
+
+    if (!data) {
+      useAuthStore.getState().clearSession();
+      return "";
+    }
+    useAuthStore.getState().setSessionFromResponse(data);
+    return data.accessToken;
+  }).finally(() => {
+    refreshing = null;
+  });
   return refreshing;
 }
 

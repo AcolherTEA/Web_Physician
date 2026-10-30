@@ -59,7 +59,10 @@ export type PatientInsights = {
     different: number;
     adhoc: number;
   };
-  crisisCount: number;
+  /** Ciclos ADHOC CRISIS no diário. */
+  crisisDiaryCount: number;
+  /** Alertas “alertar rede”. */
+  crisisAlertCount: number;
   intercurrenceCount: number;
 };
 
@@ -70,7 +73,8 @@ export type AttentionItem = {
   profileStatus: string;
   reasons: string[];
   lateDiaryCount: number;
-  crisisCount7d: number;
+  crisisDiaryCount7d: number;
+  crisisAlertCount7d: number;
   skippedMeds7d: number;
 };
 

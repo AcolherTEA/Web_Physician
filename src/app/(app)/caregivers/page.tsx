@@ -4,12 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
-import { Skeleton } from "@/components/skeleton";
+import { QueryErrorState, Skeleton } from "@/components/skeleton";
 import {
   Avatar,
   Button,
   EmptyState,
-  ErrorText,
   Field,
   PageHeader,
 } from "@/components/ui";
@@ -124,7 +123,10 @@ export default function CaregiversPage() {
           ))}
         </div>
       ) : query.error ? (
-        <ErrorText>{authErrorMessage(query.error)}</ErrorText>
+        <QueryErrorState
+          message={authErrorMessage(query.error)}
+          onRetry={() => void query.refetch()}
+        />
       ) : !(query.data?.length) ? (
         <EmptyState>Nenhum cuidador encontrado com esses filtros.</EmptyState>
       ) : (

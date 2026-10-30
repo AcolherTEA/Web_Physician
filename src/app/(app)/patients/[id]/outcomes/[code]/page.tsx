@@ -7,8 +7,8 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 
 import { DiaryCycleDetailModal } from "@/components/diary-cycle-detail-modal";
-import { Skeleton } from "@/components/skeleton";
-import { Button, EmptyState, ErrorText, PageHeader } from "@/components/ui";
+import { QueryErrorState, Skeleton } from "@/components/skeleton";
+import { Button, EmptyState, PageHeader } from "@/components/ui";
 import {
   getOutcomeContinuity,
   listDiaryHistory,
@@ -16,6 +16,7 @@ import {
 } from "@/lib/api/clinical";
 import { authErrorMessage } from "@/lib/api/client";
 import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
+import { diaryFillLabelWithLate } from "@/lib/display-status";
 import { useAuthStore } from "@/stores/auth-store";
 
 export default function OutcomeDetailPage() {
@@ -52,7 +53,12 @@ export default function OutcomeDetailPage() {
           </Link>
         }
       />
-      <ErrorText>{continuity.error ? authErrorMessage(continuity.error) : null}</ErrorText>
+      {continuity.error ? (
+        <QueryErrorState
+          message={authErrorMessage(continuity.error)}
+          onRetry={() => void continuity.refetch()}
+        />
+      ) : null}
 
       <section className="mb-6">
         <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-muted">Continuidade</h2>
@@ -71,18 +77,17 @@ export default function OutcomeDetailPage() {
               const clickable = Boolean(slot.cycleId && match);
               const className = `min-w-[120px] rounded-xl border px-3 py-2 text-left text-xs transition ${
                 slot.late
-                  ? "border-danger/40 bg-danger/10 text-danger"
+                  ? "border-amber/40 bg-amber-soft text-amber"
                   : slot.fillStatus === "COMPLETE"
                     ? "border-success/40 bg-success/10 text-primary-dark"
-                    : "border-line bg-soft text-muted"
+                    : slot.fillStatus === "PARTIAL"
+                      ? "border-amber/40 bg-amber-soft/60 text-amber"
+                      : "border-line bg-soft text-muted"
               } ${clickable ? "hover:ring-2 hover:ring-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40" : ""}`;
               const body = (
                 <>
                   <p className="font-semibold">{slot.periodStart}</p>
-                  <p>
-                    {slot.fillStatus}
-                    {slot.late ? " · atrasado" : ""}
-                  </p>
+                  <p>{diaryFillLabelWithLate(slot.fillStatus, slot.late)}</p>
                 </>
               );
               return clickable ? (

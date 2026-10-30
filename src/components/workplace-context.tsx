@@ -209,7 +209,10 @@ export function WorkplaceTopBar({ collapseProgress }: { collapseProgress: number
               options={siteOptions}
               disabled={sitesForOrg.length === 0}
               placeholder="Sem unidades ativas"
-              onChange={(siteId) => setContext(organizationId, siteId || null)}
+              onChange={(siteId) => {
+                if (!siteId || siteId === careSiteId) return;
+                setContext(organizationId, siteId);
+              }}
             />
           </div>
         </label>
@@ -298,7 +301,10 @@ export function WorkplaceSidebarControls({
             options={siteOptions}
             disabled={sitesForOrg.length === 0}
             placeholder="Sem unidades"
-            onChange={(siteId) => setContext(organizationId, siteId || null)}
+            onChange={(siteId) => {
+              if (!siteId || siteId === careSiteId) return;
+              setContext(organizationId, siteId);
+            }}
           />
         </div>
       </div>

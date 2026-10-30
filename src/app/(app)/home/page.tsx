@@ -7,15 +7,15 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useMemo, useState } from "react";
 
 import { DatePickerButton } from "@/components/date-picker";
-import { Skeleton } from "@/components/skeleton";
+import { QueryErrorState, Skeleton } from "@/components/skeleton";
 import { ManageConsultationActions } from "@/components/manage-consultation-actions";
 import { NewConsultationFlow } from "@/components/new-consultation-flow";
+import { StartConsultationButton } from "@/components/start-consultation-button";
 import {
   Avatar,
   Badge,
   Button,
   EmptyState,
-  ErrorText,
   MetricCard,
   SearchField,
 } from "@/components/ui";
@@ -223,8 +223,13 @@ export default function AgendaHomePage() {
         />
       </div>
 
-      <ErrorText>{query.error ? authErrorMessage(query.error) : null}</ErrorText>
-
+      {query.error ? (
+        <QueryErrorState
+          message={authErrorMessage(query.error)}
+          onRetry={() => void query.refetch()}
+        />
+      ) : (
+        <>
       <div className="grid grid-cols-2 divide-y divide-line/70 rounded-[1.25rem] border border-line/70 bg-card shadow-[var(--shadow-soft)] sm:grid-cols-5 sm:divide-x sm:divide-y-0">
         <div className="px-4 py-4 sm:px-5">
           <MetricCard label="No dia" value={stats.total} />
@@ -288,6 +293,8 @@ export default function AgendaHomePage() {
           </ul>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }
@@ -370,9 +377,11 @@ function AgendaRow({ consultation: c, now }: { consultation: Consultation; now: 
               </Button>
             </Link>
             {c.status === "SCHEDULED" ? (
-              <Button type="button" onClick={() => startMut.mutate()} disabled={startMut.isPending}>
-                Iniciar
-              </Button>
+              <StartConsultationButton
+                scheduledAt={c.scheduledAt}
+                onStart={() => startMut.mutate()}
+                busy={startMut.isPending}
+              />
             ) : null}
             {c.status === "IN_PROGRESS" ? (
               <Link href={`/patients/${patientId}/consultations/${c.id}`}>

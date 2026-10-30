@@ -6,14 +6,17 @@ import { useRouter } from "next/navigation";
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type CSSProperties,
   type DragEvent,
   type InputHTMLAttributes,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 
 function normalizeSearch(raw: string) {
   return raw
@@ -195,7 +198,9 @@ export function SoftSelect({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
   const rootRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const selected = options.find((o) => o.value === value);
@@ -208,6 +213,23 @@ export function SoftSelect({
     [options, normalizedQuery],
   );
 
+  useLayoutEffect(() => {
+    if (!open || !rootRef.current) return;
+    const rect = rootRef.current.getBoundingClientRect();
+    const width = Math.max(rect.width, 220);
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    const preferUp = spaceBelow < 220 && rect.top > spaceBelow;
+    setMenuStyle({
+      position: "fixed",
+      left: Math.min(rect.left, window.innerWidth - width - 8),
+      width,
+      zIndex: 80,
+      ...(preferUp
+        ? { bottom: window.innerHeight - rect.top + 6, maxHeight: Math.min(280, rect.top - 16) }
+        : { top: rect.bottom + 6, maxHeight: Math.min(280, spaceBelow) }),
+    });
+  }, [open, options.length, query]);
+
   useEffect(() => {
     if (!open) {
       setQuery("");
@@ -215,19 +237,133 @@ export function SoftSelect({
     }
     const t = window.setTimeout(() => searchRef.current?.focus(), 0);
     function onDoc(e: MouseEvent) {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (rootRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") setOpen(false);
     }
+    function onReposition() {
+      if (!rootRef.current) return;
+      const rect = rootRef.current.getBoundingClientRect();
+      const width = Math.max(rect.width, 220);
+      setMenuStyle((prev) => ({
+        ...prev,
+        left: Math.min(rect.left, window.innerWidth - width - 8),
+        width,
+        top: rect.bottom + 6,
+        bottom: undefined,
+      }));
+    }
     document.addEventListener("mousedown", onDoc);
     window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onReposition);
+    window.addEventListener("scroll", onReposition, true);
     return () => {
       window.clearTimeout(t);
       document.removeEventListener("mousedown", onDoc);
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onReposition);
+      window.removeEventListener("scroll", onReposition, true);
     };
   }, [open]);
+
+  function pick(next: string) {
+    onChange(next);
+    setOpen(false);
+  }
+
+  const menu =
+    open && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            ref={menuRef}
+            style={menuStyle}
+            className="overflow-hidden rounded-2xl border border-line/80 bg-card shadow-[var(--shadow-card)]"
+            role="presentation"
+          >
+            <div className="border-b border-line/70 p-2">
+              <label className="flex items-center gap-2 rounded-xl border border-input-border bg-input-bg px-2.5 py-1.5">
+                <Search size={14} className="shrink-0 text-muted" aria-hidden />
+                <input
+                  ref={searchRef}
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  className="min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-muted"
+                  aria-label={searchPlaceholder}
+                  autoComplete="off"
+                />
+                {query ? (
+                  <button
+                    type="button"
+                    className="rounded-full p-0.5 text-muted hover:text-text-strong"
+                    onClick={() => setQuery("")}
+                    aria-label="Limpar busca"
+                  >
+                    <X size={14} />
+                  </button>
+                ) : null}
+              </label>
+            </div>
+            <ul
+              id={listId}
+              role="listbox"
+              aria-label={ariaLabel}
+              className="max-h-52 overflow-y-auto overscroll-contain p-1.5"
+            >
+              {options.length === 0 ? (
+                <li className="px-3 py-2.5 text-sm text-muted">{placeholder}</li>
+              ) : filtered.length === 0 ? (
+                <li className="px-3 py-2.5 text-sm text-muted">Nenhuma opção encontrada.</li>
+              ) : (
+                filtered.map((opt, index) => {
+                  const active = opt.value === value;
+                  const showGroup =
+                    !!opt.group && (index === 0 || filtered[index - 1]?.group !== opt.group);
+                  return (
+                    <li key={opt.value} role="option" aria-selected={active}>
+                      {showGroup ? (
+                        <div
+                          className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-muted"
+                          aria-hidden
+                        >
+                          {opt.group}
+                        </div>
+                      ) : null}
+                      <button
+                        type="button"
+                        className={`flex w-full items-start gap-2 rounded-xl px-3 py-2.5 text-left transition duration-150 ${
+                          active
+                            ? "bg-primary-soft text-text-strong"
+                            : "text-text-strong hover:bg-soft"
+                        }`}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          pick(opt.value);
+                        }}
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold leading-snug">{opt.label}</span>
+                          {opt.description ? (
+                            <span className="mt-0.5 block text-xs text-muted">{opt.description}</span>
+                          ) : null}
+                        </span>
+                        {active ? (
+                          <Check size={16} className="mt-0.5 shrink-0 text-primary" aria-hidden />
+                        ) : null}
+                      </button>
+                    </li>
+                  );
+                })
+              )}
+            </ul>
+          </div>,
+          document.body,
+        )
+      : null;
 
   return (
     <div ref={rootRef} className={`relative min-w-0 ${className}`}>
@@ -258,91 +394,7 @@ export function SoftSelect({
           aria-hidden
         />
       </button>
-
-      {open ? (
-        <div
-          className="absolute left-0 right-0 z-[60] mt-1.5 overflow-hidden rounded-2xl border border-line/80 bg-card shadow-[var(--shadow-card)]"
-          role="presentation"
-        >
-          <div className="border-b border-line/70 p-2">
-            <label className="flex items-center gap-2 rounded-xl border border-input-border bg-input-bg px-2.5 py-1.5">
-              <Search size={14} className="shrink-0 text-muted" aria-hidden />
-              <input
-                ref={searchRef}
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={searchPlaceholder}
-                className="min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-muted"
-                aria-label={searchPlaceholder}
-                autoComplete="off"
-              />
-              {query ? (
-                <button
-                  type="button"
-                  className="rounded-full p-0.5 text-muted hover:text-text-strong"
-                  onClick={() => setQuery("")}
-                  aria-label="Limpar busca"
-                >
-                  <X size={14} />
-                </button>
-              ) : null}
-            </label>
-          </div>
-          <ul
-            id={listId}
-            role="listbox"
-            aria-label={ariaLabel}
-            className="max-h-52 overflow-y-auto overscroll-contain p-1.5"
-          >
-            {options.length === 0 ? (
-              <li className="px-3 py-2.5 text-sm text-muted">{placeholder}</li>
-            ) : filtered.length === 0 ? (
-              <li className="px-3 py-2.5 text-sm text-muted">Nenhuma opção encontrada.</li>
-            ) : (
-              filtered.map((opt, index) => {
-                const active = opt.value === value;
-                const showGroup =
-                  !!opt.group && (index === 0 || filtered[index - 1]?.group !== opt.group);
-                return (
-                  <li key={opt.value} role="option" aria-selected={active}>
-                    {showGroup ? (
-                      <div
-                        className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-muted"
-                        aria-hidden
-                      >
-                        {opt.group}
-                      </div>
-                    ) : null}
-                    <button
-                      type="button"
-                      className={`flex w-full items-start gap-2 rounded-xl px-3 py-2.5 text-left transition duration-150 ${
-                        active
-                          ? "bg-primary-soft text-text-strong"
-                          : "text-text-strong hover:bg-soft"
-                      }`}
-                      onClick={() => {
-                        onChange(opt.value);
-                        setOpen(false);
-                      }}
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-semibold leading-snug">{opt.label}</span>
-                        {opt.description ? (
-                          <span className="mt-0.5 block text-xs text-muted">{opt.description}</span>
-                        ) : null}
-                      </span>
-                      {active ? (
-                        <Check size={16} className="mt-0.5 shrink-0 text-primary" aria-hidden />
-                      ) : null}
-                    </button>
-                  </li>
-                );
-              })
-            )}
-          </ul>
-        </div>
-      ) : null}
+      {menu}
     </div>
   );
 }
@@ -579,7 +631,9 @@ export function StatusBadge({ status }: { status: string }) {
 }
 
 export function reasonBadgeVariant(reason: string): BadgeVariant {
-  if (reason === "CRISIS") return "crisis";
+  if (reason === "CRISIS" || reason === "CRISIS_DIARY" || reason === "CRISIS_ALERT") {
+    return "crisis";
+  }
   if (reason === "PENDING_CAREGIVER") return "pending";
   if (reason === "LATE_DIARY" || reason === "LOW_ADHERENCE") return "late";
   return "default";
@@ -1060,9 +1114,17 @@ export function ChartLegend({
   );
 }
 
+/** Alerta de erro estilizado (formulários, inline). Para falha de carga de página, prefira `QueryErrorState`. */
 export function ErrorText({ children }: { children?: ReactNode }) {
   if (!children) return null;
-  return <p className="text-sm text-danger">{children}</p>;
+  return (
+    <div
+      role="alert"
+      className="rounded-2xl border border-danger/25 bg-danger-soft/55 px-4 py-3 text-sm font-medium text-danger shadow-[var(--shadow-soft)]"
+    >
+      {children}
+    </div>
+  );
 }
 
 export function EmptyState({ children }: { children: ReactNode }) {

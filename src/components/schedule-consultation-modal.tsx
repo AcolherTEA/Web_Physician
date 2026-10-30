@@ -11,6 +11,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
+import { QueryErrorState } from "@/components/skeleton";
 import { Button, ErrorText, Field, SoftSelect } from "@/components/ui";
 import { getPatient } from "@/lib/api/patients";
 import {
@@ -30,6 +31,7 @@ import {
   formatDuration,
   formatTime,
   freeIntervalsForDay,
+  futureFreeIntervals,
   minutesFromMidnight,
   monthGrid,
   parseDateKey,
@@ -234,17 +236,21 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
     [items, selectedDay],
   );
   const excludeId = mode.kind === "reschedule" ? mode.consultation.id : undefined;
-  const free = useMemo(
+  const freeAll = useMemo(
     () => freeIntervalsForDay(selectedDay, busy, excludeId),
     [selectedDay, busy, excludeId],
   );
+  /** Intervalos ainda agendáveis (sem horário já passado). */
+  const free = useMemo(() => futureFreeIntervals(freeAll), [freeAll]);
 
   const autoPlacement = useMemo(() => {
     if (mode.kind !== "create" || startLocal || endLocal || agenda.isLoading || !agenda.data) {
       return null;
     }
     const day = parseDateKey(selectedKey);
-    const gaps = freeIntervalsForDay(day, busyBlocksForDay(items, day), excludeId);
+    const gaps = futureFreeIntervals(
+      freeIntervalsForDay(day, busyBlocksForDay(items, day), excludeId),
+    );
     return earliestPlacement(gaps, durationMin);
   }, [mode.kind, startLocal, endLocal, agenda.isLoading, agenda.data, selectedKey, items, durationMin, excludeId]);
 
@@ -273,8 +279,12 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
     return conflictsWithBusy(busy, draftStart, draftEnd, excludeId);
   }, [draftValid, draftStart, draftEnd, busy, excludeId]);
 
-  /** Free of physician conflicts and fully inside a workday free gap. */
-  const scheduleOk = draftValid && !!fit?.fits && !overlapsBusy;
+  const PAST_TOLERANCE_MS = 60_000;
+  const startsInPast =
+    !!draftStart && draftStart.getTime() < Date.now() - PAST_TOLERANCE_MS;
+
+  /** Free of physician conflicts and fully inside a workday free gap; not in the past. */
+  const scheduleOk = draftValid && !!fit?.fits && !overlapsBusy && !startsInPast;
 
   const applyTimes = useCallback((start: Date, end: Date) => {
     setStartLocal(toLocalInputValue(start));
@@ -285,10 +295,9 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
 
   const placeEarliest = useCallback(
     (day: Date, duration: number, dayFree?: FreeInterval[]) => {
-      const gaps = dayFree ?? freeIntervalsForDay(
-        day,
-        busyBlocksForDay(items, day),
-        excludeId,
+      const gaps = futureFreeIntervals(
+        dayFree ??
+          freeIntervalsForDay(day, busyBlocksForDay(items, day), excludeId),
       );
       const placement = earliestPlacement(gaps, duration);
       if (!placement) {
@@ -319,6 +328,9 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
       }
       if (end.getTime() <= start.getTime()) {
         throw new Error("O término deve ser depois do início.");
+      }
+      if (start.getTime() < Date.now() - 60_000) {
+        throw new Error("Não é possível agendar em um horário que já passou.");
       }
       if (conflictsWithBusy(busy, start, end, excludeId) || !fitStatus(free, start, end).fits) {
         throw new Error("Horário sobrepõe outra consulta. Escolha um intervalo livre.");
@@ -394,6 +406,13 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
   function onStartTimeChange(time: string) {
     if (!time) return;
     const start = combineDayAndTime(selectedDay, time);
+    if (start.getTime() < Date.now() - 60_000) {
+      setStartLocal(toLocalInputValue(start));
+      setPlaceHint("Horário passado inválido — escolha um horário a partir de agora.");
+      const end = new Date(start.getTime() + Math.max(5, durationMin) * 60_000);
+      setEndLocal(toLocalInputValue(end));
+      return;
+    }
     const placed = placeDurationAt(free, start, Math.max(5, durationMin));
     applyTimes(placed.start, placed.end);
     setPlaceHint(
@@ -448,11 +467,16 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
     weekday: "long",
     day: "numeric",
   });
+  const scheduleStatusLabel = scheduleOk
+    ? "Horário livre"
+    : startsInPast
+      ? "Horário passado inválido"
+      : "Conflito de horário";
   const scheduleSummary =
     draftValid && draftStart && draftEnd
       ? `${formatTime(draftStart)} – ${formatTime(draftEnd)} · ${formatDuration(
           durationMinutes(draftStart, draftEnd),
-        )} · ${scheduleOk ? "Horário livre" : "Conflito de horário"}`
+        )} · ${scheduleStatusLabel}`
       : null;
 
   return (
@@ -500,7 +524,12 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">
           <ErrorText>{error}</ErrorText>
-          <ErrorText>{agenda.error ? authErrorMessage(agenda.error) : null}</ErrorText>
+          {agenda.error ? (
+            <QueryErrorState
+              message={authErrorMessage(agenda.error)}
+              onRetry={() => void agenda.refetch()}
+            />
+          ) : null}
 
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(280px,360px)]">
             {/* Left: calendar + form */}
@@ -689,7 +718,9 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
                   className={`rounded-2xl border px-4 py-2.5 text-sm font-medium ${
                     scheduleOk
                       ? "border-success/25 bg-success-soft/50 text-success"
-                      : "border-danger/25 bg-danger-soft/60 text-danger"
+                      : startsInPast
+                        ? "border-amber/30 bg-amber-soft/70 text-amber"
+                        : "border-danger/25 bg-danger-soft/60 text-danger"
                   }`}
                 >
                   {scheduleSummary}
@@ -697,12 +728,14 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
               ) : null}
               {placeHint ? <p className="text-xs text-muted">{placeHint}</p> : null}
               {draftValid && !scheduleOk ? (
-                <p className="text-sm text-danger">
-                  {overlapsBusy
-                    ? "Este intervalo sobrepõe outra consulta. Ajuste o horário para confirmar."
-                    : fit && fit.shortfallMinutes > 0
-                      ? `Não cabe no intervalo livre (faltam ${formatDuration(fit.shortfallMinutes)}).`
-                      : "Escolha um horário dentro de um intervalo livre da agenda."}
+                <p className={`text-sm ${startsInPast ? "text-amber" : "text-danger"}`}>
+                  {startsInPast
+                    ? "Horário passado inválido — escolha um horário a partir de agora."
+                    : overlapsBusy
+                      ? "Este intervalo sobrepõe outra consulta. Ajuste o horário para confirmar."
+                      : fit && fit.shortfallMinutes > 0
+                        ? `Não cabe no intervalo livre (faltam ${formatDuration(fit.shortfallMinutes)}).`
+                        : "Escolha um horário dentro de um intervalo livre da agenda."}
                 </p>
               ) : null}
             </div>
@@ -735,6 +768,7 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
                   draftStart={draftValid ? draftStart : null}
                   draftEnd={draftValid ? draftEnd : null}
                   fits={fits}
+                  pastInvalid={startsInPast}
                   onPickFree={clickFreeGap}
                   onChangeRange={onTimelineRange}
                 />
@@ -753,7 +787,9 @@ function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props,
             disabled={save.isPending || !scheduleOk || !resolvedCareSiteId}
             title={
               !scheduleOk
-                ? "Resolva o conflito de horário para agendar"
+                ? startsInPast
+                  ? "Escolha um horário futuro"
+                  : "Resolva o conflito de horário para agendar"
                 : !resolvedCareSiteId
                   ? "Selecione a unidade"
                   : undefined
@@ -780,6 +816,7 @@ function DayTimeline({
   draftStart,
   draftEnd,
   fits,
+  pastInvalid,
   onPickFree,
   onChangeRange,
 }: {
@@ -789,6 +826,7 @@ function DayTimeline({
   draftStart: Date | null;
   draftEnd: Date | null;
   fits: boolean;
+  pastInvalid: boolean;
   onPickFree: (gap: FreeInterval) => void;
   onChangeRange: (start: Date, end: Date) => void;
 }) {
@@ -850,26 +888,31 @@ function DayTimeline({
       let startMin = drag.startMin;
       let endMin = drag.endMin;
       const dur = drag.endMin - drag.startMin;
+      const now = new Date();
+      const minStart =
+        toDateKey(day) === toDateKey(now)
+          ? Math.max(workStartMin, minutesFromMidnight(now))
+          : workStartMin;
 
       if (drag.kind === "move") {
         startMin = drag.startMin + delta;
         endMin = startMin + dur;
-        if (startMin < workStartMin) {
-          startMin = workStartMin;
+        if (startMin < minStart) {
+          startMin = minStart;
           endMin = startMin + dur;
         }
         if (endMin > workEndMin) {
           endMin = workEndMin;
-          startMin = Math.max(workStartMin, endMin - dur);
+          startMin = Math.max(minStart, endMin - dur);
         }
       } else if (drag.kind === "resize-start") {
         startMin = Math.min(cur, drag.endMin - SNAP_MINUTES);
-        startMin = Math.max(workStartMin, startMin);
+        startMin = Math.max(minStart, startMin);
         endMin = drag.endMin;
       } else {
         endMin = Math.max(cur, drag.startMin + SNAP_MINUTES);
         endMin = Math.min(workEndMin, endMin);
-        startMin = drag.startMin;
+        startMin = Math.max(minStart, drag.startMin);
       }
 
       const start = roundToMinutes(minutesToDate(startMin), SNAP_MINUTES);
@@ -906,16 +949,27 @@ function DayTimeline({
   const hours: number[] = [];
   for (let h = WORK_START_HOUR; h <= WORK_END_HOUR; h++) hours.push(h);
 
+  const now = new Date();
+  const pastEnd = new Date(
+    Math.min(workEnd.getTime(), Math.max(workStart.getTime(), now.getTime())),
+  );
+  const showPastBand = pastEnd.getTime() > workStart.getTime();
+  const pastCutoffMin = Math.max(workStartMin, minutesFromMidnight(pastEnd));
+
   return (
     <div className="flex gap-2 select-none">
       <div className="relative w-11 shrink-0 text-[11px] font-medium text-muted" style={{ height }}>
         {hours.map((h) => {
           const top = ((h * 60 - workStartMin) / totalMinutes) * 100;
+          const hourPast = h * 60 < pastCutoffMin;
           return (
             <span
               key={h}
-              className="absolute right-0 -translate-y-1/2 tabular-nums"
+              className={`absolute right-0 -translate-y-1/2 tabular-nums ${
+                hourPast ? "text-muted/45 line-through decoration-muted/40" : ""
+              }`}
               style={{ top: `${top}%` }}
+              title={hourPast ? "Horário já passou" : undefined}
             >
               {String(h).padStart(2, "0")}:00
             </span>
@@ -939,7 +993,22 @@ function DayTimeline({
           );
         })}
 
-        {/* Invisible free gaps for click-to-place */}
+        {showPastBand ? (
+          <div
+            className="pointer-events-none absolute inset-x-0 z-[1] bg-[repeating-linear-gradient(-45deg,rgba(107,124,128,0.12),rgba(107,124,128,0.12)_6px,rgba(107,124,128,0.04)_6px,rgba(107,124,128,0.04)_12px)]"
+            style={{
+              top: `${topPct(workStart)}%`,
+              height: `${heightPct(workStart, pastEnd)}%`,
+            }}
+            aria-hidden
+          >
+            <span className="absolute bottom-1 left-2 rounded-full bg-soft/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
+              Passado
+            </span>
+          </div>
+        ) : null}
+
+        {/* Free gaps (já recortados para o futuro) */}
         {free.map((gap) => {
           const mins = durationMinutes(gap.start, gap.end);
           if (mins < 1) return null;
@@ -995,7 +1064,9 @@ function DayTimeline({
             className={`absolute inset-x-1 z-[5] flex flex-col overflow-hidden rounded-xl shadow-[var(--shadow-soft)] ${
               fits
                 ? "bg-primary text-on-primary"
-                : "border-2 border-danger bg-danger/20 text-danger"
+                : pastInvalid
+                  ? "border-2 border-amber bg-amber-soft/80 text-amber"
+                  : "border-2 border-danger bg-danger/20 text-danger"
             }`}
             style={{
               top: `${topPct(draftStart)}%`,
@@ -1016,7 +1087,8 @@ function DayTimeline({
               onPointerDown={(e) => onPointerDown("move", e)}
             >
               <p className="truncate text-[11px] font-bold">
-                {formatTime(draftStart)} a {formatTime(draftEnd)} Nova consulta
+                {formatTime(draftStart)} a {formatTime(draftEnd)}{" "}
+                {pastInvalid ? "Horário passado" : "Nova consulta"}
               </p>
             </div>
             <div

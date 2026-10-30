@@ -5,7 +5,8 @@ import { X } from "lucide-react";
 import { useEffect } from "react";
 
 import { SkeletonText } from "@/components/skeleton";
-import { Badge, Button, EmptyState, ErrorText } from "@/components/ui";
+import { QueryErrorState } from "@/components/skeleton";
+import { Badge, Button, EmptyState } from "@/components/ui";
 import {
   getDiaryCycle,
   type DiaryFieldAnswer,
@@ -13,6 +14,8 @@ import {
   type DiaryQuestion,
 } from "@/lib/api/clinical";
 import { friendlyError } from "@/lib/api/client";
+import { diaryFillBadge, diaryFillLabelWithLate } from "@/lib/display-status";
+import { formatDateTimePt } from "@/lib/fortaleza-date";
 
 type Props = {
   patientId: string;
@@ -23,11 +26,7 @@ type Props = {
 
 function formatWhen(iso?: string | null) {
   if (!iso) return null;
-  try {
-    return new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
-  } catch {
-    return iso;
-  }
+  return formatDateTimePt(iso);
 }
 
 function formatPeriod(start: string, end: string) {
@@ -35,24 +34,6 @@ function formatPeriod(start: string, end: string) {
   return `${start} → ${end}`;
 }
 
-function fillLabel(status: string, late: boolean) {
-  const base =
-    status === "COMPLETE"
-      ? "Completo"
-      : status === "PARTIAL"
-        ? "Parcial"
-        : status === "PENDING"
-          ? "Pendente"
-          : status;
-  return late ? `${base} · atrasado` : base;
-}
-
-function fillVariant(status: string, late: boolean): "success" | "pending" | "crisis" | "muted" {
-  if (late) return "crisis";
-  if (status === "COMPLETE") return "success";
-  if (status === "PARTIAL") return "pending";
-  return "muted";
-}
 
 function formatFieldValue(field: DiaryFieldAnswer): string {
   if (field.boolValue != null) return field.boolValue ? "Sim" : "Não";
@@ -171,8 +152,8 @@ export function DiaryCycleDetailModal({ patientId, item, open, onClose }: Props)
                 : ""}
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              <Badge variant={fillVariant(card?.fillStatus || item.fillStatus, item.late)}>
-                {fillLabel(card?.fillStatus || item.fillStatus, item.late)}
+              <Badge variant={diaryFillBadge(card?.fillStatus || item.fillStatus, item.late)}>
+                {diaryFillLabelWithLate(card?.fillStatus || item.fillStatus, item.late)}
               </Badge>
               {item.outcomeCode ? <Badge variant="muted">{item.outcomeCode}</Badge> : null}
             </div>
@@ -183,7 +164,7 @@ export function DiaryCycleDetailModal({ patientId, item, open, onClose }: Props)
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          <ErrorText>{error ? friendlyError(error) : null}</ErrorText>
+          {error ? <QueryErrorState message={friendlyError(error)} /> : null}
           {loading ? (
             <SkeletonText lines={5} />
           ) : card ? (

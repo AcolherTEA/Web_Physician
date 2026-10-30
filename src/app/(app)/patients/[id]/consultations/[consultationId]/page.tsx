@@ -5,8 +5,9 @@ import { useParams } from "next/navigation";
 import { FormEvent, useState } from "react";
 
 import { ManageConsultationActions } from "@/components/manage-consultation-actions";
-import { PageSkeleton } from "@/components/skeleton";
+import { PageSkeleton, QueryErrorState } from "@/components/skeleton";
 import { PrescriptionForm } from "@/components/prescription-form";
+import { StartConsultationButton } from "@/components/start-consultation-button";
 import { UnsavedLeaveGuard } from "@/components/unsaved-leave-guard";
 import {
   Badge,
@@ -83,14 +84,12 @@ function ConsultationDetailEditor({
   consultationId,
   attachments,
   allMeds,
-  consultError,
 }: {
   c: Consultation;
   patientId: string;
   consultationId: string;
   attachments: AttachmentMeta[];
   allMeds: Medication[];
-  consultError: unknown;
 }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
@@ -229,9 +228,12 @@ function ConsultationDetailEditor({
         actions={
           <div className="flex flex-wrap gap-2">
             {c?.status === "SCHEDULED" ? (
-              <Button type="button" onClick={() => start.mutate()} disabled={start.isPending}>
-                Iniciar consulta
-              </Button>
+              <StartConsultationButton
+                scheduledAt={c.scheduledAt}
+                onStart={() => start.mutate()}
+                busy={start.isPending}
+                label="Iniciar consulta"
+              />
             ) : null}
             {c?.status === "COMPLETED" ? (
               <Button
@@ -292,7 +294,6 @@ function ConsultationDetailEditor({
       ) : null}
 
       <ErrorText>{error}</ErrorText>
-      <ErrorText>{consultError ? authErrorMessage(consultError) : null}</ErrorText>
 
       <form className="space-y-5" onSubmit={onSave}>
           <SectionCard title="Identificação">
@@ -445,6 +446,15 @@ export default function ConsultationDetailPage() {
   const c = consult.data;
   const editorKey = `${consultationId}-${consult.dataUpdatedAt ?? "loading"}`;
 
+  if (consult.error) {
+    return (
+      <QueryErrorState
+        message={authErrorMessage(consult.error)}
+        onRetry={() => void consult.refetch()}
+      />
+    );
+  }
+
   if (consult.isLoading || !c) {
     return <PageSkeleton variant="form" />;
   }
@@ -457,7 +467,6 @@ export default function ConsultationDetailPage() {
       consultationId={consultationId}
       attachments={attachments.data ?? []}
       allMeds={allMeds.data ?? []}
-      consultError={consult.error}
     />
   );
 }

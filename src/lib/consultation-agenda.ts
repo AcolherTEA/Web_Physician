@@ -223,6 +223,29 @@ export function findContainingFreeInterval(
   return free.find((g) => intervalContains(g, start, end)) ?? null;
 }
 
+/**
+ * Recorta intervalos livres para depois de `now` (com tolerância de 1 min).
+ * Usado para não oferecer/encaixar horários que já passaram.
+ */
+export function futureFreeIntervals(
+  free: FreeInterval[],
+  now = new Date(),
+  toleranceMs = 60_000,
+): FreeInterval[] {
+  const cutoff = now.getTime() - toleranceMs;
+  const out: FreeInterval[] = [];
+  for (const gap of free) {
+    if (gap.end.getTime() <= cutoff) continue;
+    const startMs = Math.max(gap.start.getTime(), now.getTime());
+    if (gap.end.getTime() - startMs < 60_000) continue;
+    out.push({
+      start: new Date(Math.max(gap.start.getTime(), now.getTime())),
+      end: new Date(gap.end),
+    });
+  }
+  return out;
+}
+
 /** Earliest free gap that can hold `durationMin`, placed at the start of that gap. */
 export function earliestPlacement(
   free: FreeInterval[],

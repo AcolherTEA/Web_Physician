@@ -7,12 +7,11 @@ import { Suspense, useMemo, useState } from "react";
 
 import { DiaryCycleDetailModal } from "@/components/diary-cycle-detail-modal";
 import { SoftDateField } from "@/components/soft-date-field";
-import { PageSkeleton, Skeleton } from "@/components/skeleton";
+import { PageSkeleton, QueryErrorState, Skeleton } from "@/components/skeleton";
 import {
   Badge,
   ChipSelect,
   EmptyState,
-  ErrorText,
   PageHeader,
   SectionCard,
   SegmentedControl,
@@ -27,21 +26,18 @@ import {
 } from "@/lib/api/clinical";
 import { authErrorMessage } from "@/lib/api/client";
 import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
+import {
+  adminStatusBadge,
+  adminStatusLabel,
+  diaryFillBadge,
+  diaryFillLabelWithLate,
+} from "@/lib/display-status";
+import { daysAgoKeyFortaleza, formatDateTimePt, todayKeyFortaleza } from "@/lib/fortaleza-date";
 import { useAuthStore } from "@/stores/auth-store";
 
 type Tab = "diary" | "meds";
 type MedFilter = "ALL" | "PRESCRIBED" | "ADHOC";
 type Period = "7" | "30" | "90" | "custom";
-
-function daysAgoIso(days: number) {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d.toISOString().slice(0, 10);
-}
-
-function todayIso() {
-  return new Date().toISOString().slice(0, 10);
-}
 
 function medicationKey(a: Pick<Administration, "medicationId" | "medicationName">) {
   if (a.medicationId) return `id:${a.medicationId}`;
@@ -53,66 +49,13 @@ function medicationLabel(a: Pick<Administration, "medicationName">) {
   return (a.medicationName || "").trim() || "Medicamento";
 }
 
-function fillLabel(status: string, late: boolean) {
-  const base =
-    status === "COMPLETE"
-      ? "Completo"
-      : status === "PARTIAL"
-        ? "Parcial"
-        : status === "PENDING"
-          ? "Pendente"
-          : status;
-  return late ? `${base} · atrasado` : base;
-}
-
-function fillVariant(status: string, late: boolean): "success" | "pending" | "crisis" | "muted" {
-  if (late) return "crisis";
-  if (status === "COMPLETE") return "success";
-  if (status === "PARTIAL") return "pending";
-  return "muted";
-}
-
 function adminKind(status: string): "ADHOC" | "PRESCRIBED" {
   return status === "ADHOC" ? "ADHOC" : "PRESCRIBED";
 }
 
-function adminStatusLabel(status: string) {
-  switch (status) {
-    case "AS_PLANNED":
-      return "Conforme prescrito";
-    case "DIFFERENT":
-      return "Dose diferente";
-    case "SKIPPED":
-      return "Pulada";
-    case "ADHOC":
-      return "Avulsa";
-    default:
-      return status;
-  }
-}
-
-function adminStatusVariant(status: string): "success" | "pending" | "crisis" | "muted" | "default" {
-  switch (status) {
-    case "AS_PLANNED":
-      return "success";
-    case "DIFFERENT":
-      return "pending";
-    case "SKIPPED":
-      return "crisis";
-    case "ADHOC":
-      return "default";
-    default:
-      return "muted";
-  }
-}
-
 function formatWhen(iso?: string | null) {
   if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
-  } catch {
-    return iso;
-  }
+  return formatDateTimePt(iso);
 }
 
 function PatientHistoryInner() {
@@ -121,15 +64,15 @@ function PatientHistoryInner() {
   const session = useAuthStore((s) => s.session);
   const [tab, setTab] = useState<Tab>("diary");
   const [period, setPeriod] = useState<Period>("30");
-  const [customFrom, setCustomFrom] = useState(() => daysAgoIso(30));
-  const [customTo, setCustomTo] = useState(() => todayIso());
+  const [customFrom, setCustomFrom] = useState(() => daysAgoKeyFortaleza(30));
+  const [customTo, setCustomTo] = useState(() => todayKeyFortaleza());
   const [outcomeFilter, setOutcomeFilter] = useState<string[]>([]);
   const [medFilter, setMedFilter] = useState<MedFilter>("ALL");
   const [medicationFilter, setMedicationFilter] = useState<string[]>([]);
   const [selectedCycle, setSelectedCycle] = useState<DiaryHistoryItem | null>(null);
 
-  const from = period === "custom" ? customFrom : daysAgoIso(Number(period));
-  const to = period === "custom" ? customTo : todayIso();
+  const from = period === "custom" ? customFrom : daysAgoKeyFortaleza(Number(period));
+  const to = period === "custom" ? customTo : todayKeyFortaleza();
   const serverOutcomeCode = outcomeFilter.length === 1 ? outcomeFilter[0] : undefined;
 
   const diaryQuery = useQuery({
@@ -294,7 +237,12 @@ function PatientHistoryInner() {
             ) : null
           }
         >
-          <ErrorText>{diaryQuery.error ? authErrorMessage(diaryQuery.error) : null}</ErrorText>
+          {diaryQuery.error ? (
+            <QueryErrorState
+              message={authErrorMessage(diaryQuery.error)}
+              onRetry={() => void diaryQuery.refetch()}
+            />
+          ) : null}
           {outcomeFilter.length > 0 ? (
             <p className="mb-3 text-xs text-muted">
               Filtrando {outcomeFilter.length} desfecho(s).{" "}
@@ -337,8 +285,8 @@ function PatientHistoryInner() {
                           </p>
                           <p className="mt-0.5 font-mono text-xs text-muted">{item.outcomeCode}</p>
                         </div>
-                        <Badge variant={fillVariant(item.fillStatus, item.late)}>
-                          {fillLabel(item.fillStatus, item.late)}
+                        <Badge variant={diaryFillBadge(item.fillStatus, item.late)}>
+                          {diaryFillLabelWithLate(item.fillStatus, item.late)}
                         </Badge>
                       </div>
                       <p className="mt-2 text-sm text-muted">
@@ -380,7 +328,12 @@ function PatientHistoryInner() {
             </div>
           }
         >
-          <ErrorText>{adminsQuery.error ? authErrorMessage(adminsQuery.error) : null}</ErrorText>
+          {adminsQuery.error ? (
+            <QueryErrorState
+              message={authErrorMessage(adminsQuery.error)}
+              onRetry={() => void adminsQuery.refetch()}
+            />
+          ) : null}
           {medicationFilter.length > 0 ? (
             <p className="mb-3 text-xs text-muted">
               Filtrando {medicationFilter.length} medicação(ões).{" "}
@@ -447,7 +400,7 @@ function AdminRow({ admin: a }: { admin: Administration }) {
           <Badge variant={kind === "ADHOC" ? "default" : "muted"}>
             {kind === "ADHOC" ? "Avulsa" : "Prescrita"}
           </Badge>
-          <Badge variant={adminStatusVariant(a.status)}>{adminStatusLabel(a.status)}</Badge>
+          <Badge variant={adminStatusBadge(a.status)}>{adminStatusLabel(a.status)}</Badge>
         </div>
       </div>
     </li>

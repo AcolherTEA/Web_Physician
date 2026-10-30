@@ -4,20 +4,27 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
-import { SkeletonCard } from "@/components/skeleton";
-import { EmptyState, ErrorText, PageHeader } from "@/components/ui";
+import { QueryErrorState, SkeletonCard } from "@/components/skeleton";
+import { EmptyState, PageHeader } from "@/components/ui";
 import { getInsights, listOutcomeCatalog } from "@/lib/api/clinical";
 import { authErrorMessage } from "@/lib/api/client";
+import { daysAgoKeyFortaleza, todayKeyFortaleza } from "@/lib/fortaleza-date";
 import { useAuthStore } from "@/stores/auth-store";
+
+/** Mesmo default das Análises (últimos 30 dias). */
+const INSIGHTS_FROM = () => daysAgoKeyFortaleza(30);
+const INSIGHTS_TO = () => todayKeyFortaleza();
 
 export default function OutcomesIndexPage() {
   const params = useParams<{ id: string }>();
   const patientId = params.id;
   const session = useAuthStore((s) => s.session);
+  const from = INSIGHTS_FROM();
+  const to = INSIGHTS_TO();
 
   const insights = useQuery({
-    queryKey: ["insights", patientId],
-    queryFn: () => getInsights(patientId),
+    queryKey: ["insights", patientId, from, to],
+    queryFn: () => getInsights(patientId, from, to),
     enabled: !!session && !!patientId,
   });
   const catalog = useQuery({
@@ -35,10 +42,14 @@ export default function OutcomesIndexPage() {
     <div>
       <PageHeader
         title="Desfechos"
-        subtitle="Abra um desfecho para ver a continuidade ciclo a ciclo."
+        subtitle="Abra um desfecho para ver a continuidade ciclo a ciclo. Contagens dos últimos 30 dias."
       />
-      <ErrorText>{insights.error ? authErrorMessage(insights.error) : null}</ErrorText>
-      {insights.isLoading ? (
+      {insights.error ? (
+        <QueryErrorState
+          message={authErrorMessage(insights.error)}
+          onRetry={() => void insights.refetch()}
+        />
+      ) : insights.isLoading ? (
         <div
           className="grid gap-3 sm:grid-cols-2"
           role="status"

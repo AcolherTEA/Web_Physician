@@ -5,7 +5,7 @@ import { FormEvent, useState } from "react";
 import { useParams } from "next/navigation";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Skeleton } from "@/components/skeleton";
+import { QueryErrorState, Skeleton } from "@/components/skeleton";
 import { Button, EmptyState, ErrorText, PageHeader } from "@/components/ui";
 import {
   createClinicalNote,
@@ -79,7 +79,12 @@ export default function ClinicalNotesPage() {
         </Button>
       </form>
 
-      {query.isLoading ? (
+      {query.error ? (
+        <QueryErrorState
+          message={authErrorMessage(query.error)}
+          onRetry={() => void query.refetch()}
+        />
+      ) : query.isLoading ? (
         <div className="space-y-3" role="status" aria-label="Carregando notas">
           {Array.from({ length: 3 }, (_, i) => (
             <Skeleton key={i} className="h-24 w-full rounded-2xl" />

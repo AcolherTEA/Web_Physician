@@ -6,8 +6,9 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { ManageConsultationActions } from "@/components/manage-consultation-actions";
-import { Skeleton } from "@/components/skeleton";
+import { QueryErrorState, Skeleton } from "@/components/skeleton";
 import { ScheduleConsultationModal } from "@/components/schedule-consultation-modal";
+import { StartConsultationButton } from "@/components/start-consultation-button";
 import { Badge, Button, EmptyState, ErrorText, PageHeader } from "@/components/ui";
 import { formatTime, plannedEnd, plannedStart } from "@/lib/consultation-agenda";
 import { authErrorMessage } from "@/lib/api/client";
@@ -139,9 +140,12 @@ export default function ConsultationsPage() {
       />
 
       <ErrorText>{error}</ErrorText>
-      <ErrorText>{query.error ? authErrorMessage(query.error) : null}</ErrorText>
-
-      {query.isLoading ? (
+      {query.error ? (
+        <QueryErrorState
+          message={authErrorMessage(query.error)}
+          onRetry={() => void query.refetch()}
+        />
+      ) : query.isLoading ? (
         <div className="space-y-3" role="status" aria-label="Carregando consultas">
           {Array.from({ length: 4 }, (_, i) => (
             <Skeleton key={i} className="h-24 w-full rounded-2xl" />
@@ -230,9 +234,11 @@ function ConsultationRow({
             </Button>
           </Link>
           {c.status === "SCHEDULED" ? (
-            <Button type="button" onClick={onStart} disabled={starting}>
-              Iniciar
-            </Button>
+            <StartConsultationButton
+              scheduledAt={c.scheduledAt}
+              onStart={onStart}
+              busy={starting}
+            />
           ) : null}
           {c.status === "IN_PROGRESS" ? (
             <Link href={`/patients/${patientId}/consultations/${c.id}`}>

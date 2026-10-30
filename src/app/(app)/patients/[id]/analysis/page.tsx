@@ -20,14 +20,13 @@ import {
 import { ChartPanel } from "@/components/analytics/ChartPanel";
 import { DistributionPanorama } from "@/components/analytics/DistributionPanorama";
 import { SoftDateField } from "@/components/soft-date-field";
-import { PageSkeleton, Skeleton, SkeletonCard } from "@/components/skeleton";
+import { PageSkeleton, QueryErrorState, Skeleton, SkeletonCard } from "@/components/skeleton";
 import {
   Button,
   ChartBox,
   ChartLegend,
   ChipSelect,
   EmptyState,
-  ErrorText,
   MetricCard,
   SectionCard,
   SegmentedControl,
@@ -52,6 +51,7 @@ import {
   getPatientAnalytics,
   type AnalyticsFieldMeta,
 } from "@/lib/api/patients";
+import { daysAgoKeyFortaleza, todayKeyFortaleza } from "@/lib/fortaleza-date";
 import { useAuthStore } from "@/stores/auth-store";
 
 type Period = "7" | "30" | "90" | "custom";
@@ -67,13 +67,11 @@ const GRID = "#e3e7ee";
 const AXIS_TICK = { fontSize: 10, fill: "#6B7C80" } as const;
 
 function daysAgoIso(days: number) {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d.toISOString().slice(0, 10);
+  return daysAgoKeyFortaleza(days);
 }
 
 function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+  return todayKeyFortaleza();
 }
 
 function kindLabel(kind: string) {
@@ -393,7 +391,7 @@ function AnalysisPageContent() {
           { value: "7", label: "7d" },
           { value: "30", label: "30d" },
           { value: "90", label: "90d" },
-          { value: "custom", label: "Custom" },
+          { value: "custom", label: "Personalizado" },
         ]}
       />
       {period === "custom" ? (
@@ -426,9 +424,9 @@ function AnalysisPageContent() {
 
   const insightMedChart = insights
     ? [
-        { name: "Conforme", value: insights.medicationAdherence.asPlanned },
+        { name: "Conforme prescrito", value: insights.medicationAdherence.asPlanned },
         { name: "Pulada", value: insights.medicationAdherence.skipped },
-        { name: "Diferente", value: insights.medicationAdherence.different },
+        { name: "Dose diferente", value: insights.medicationAdherence.different },
         { name: "Avulsa", value: insights.medicationAdherence.adhoc },
       ]
     : [];
@@ -479,18 +477,19 @@ function AnalysisPageContent() {
       <div key={tab} className="panel-fade-in space-y-5">
         {tab === "insights" ? (
           <>
-            <ErrorText>
-              {insightsQuery.error
-                ? friendlyError(insightsQuery.error)
-                : null}
-            </ErrorText>
+            {insightsQuery.error ? (
+              <QueryErrorState
+                message={friendlyError(insightsQuery.error)}
+                onRetry={() => void insightsQuery.refetch()}
+              />
+            ) : null}
             {insightsQuery.isLoading ? (
               <p className="text-sm text-muted">Calculando indicadores…</p>
             ) : !insights ? (
               <EmptyState>Sem dados de insights.</EmptyState>
             ) : (
               <div className="space-y-5 print:space-y-4">
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                   <MetricCard
                     label="Conclusão do diário"
                     value={`${Math.round(insights.diary.completionRate * 100)}%`}
@@ -500,13 +499,19 @@ function AnalysisPageContent() {
                     value={insights.diary.complete}
                   />
                   <MetricCard
-                    label="Crises"
-                    value={insights.crisisCount}
-                    tone={insights.crisisCount > 0 ? "danger" : "default"}
+                    label="Crises no diário"
+                    value={insights.crisisDiaryCount}
+                    tone={insights.crisisDiaryCount > 0 ? "danger" : "default"}
+                  />
+                  <MetricCard
+                    label="Alertas à rede"
+                    value={insights.crisisAlertCount}
+                    tone={insights.crisisAlertCount > 0 ? "danger" : "default"}
                   />
                   <MetricCard
                     label="Intercorrências"
                     value={insights.intercurrenceCount}
+                    tone={insights.intercurrenceCount > 0 ? "danger" : "default"}
                   />
                 </div>
 
@@ -578,9 +583,12 @@ function AnalysisPageContent() {
           </>
         ) : (
           <>
-            <ErrorText>
-              {query.error ? friendlyError(query.error) : null}
-            </ErrorText>
+            {query.error ? (
+              <QueryErrorState
+                message={friendlyError(query.error)}
+                onRetry={() => void query.refetch()}
+              />
+            ) : null}
             {query.isLoading ? (
               <div className="space-y-4" role="status" aria-label="Carregando séries">
                 <Skeleton className="h-8 w-48" />
