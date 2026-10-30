@@ -1,6 +1,16 @@
 "use client";
 
-import { ArrowLeft, Check, ChevronDown, Search, SlidersHorizontal, Upload, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  Eye,
+  EyeOff,
+  Search,
+  SlidersHorizontal,
+  Upload,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -17,6 +27,8 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+
+import { blockIfGuarded } from "@/lib/navigation-guard";
 
 function normalizeSearch(raw: string) {
   return raw
@@ -43,23 +55,30 @@ export function HistoryBackButton({
   const router = useRouter();
 
   function onBack() {
+    let useHistoryBack = false;
     try {
       const idx = (window.history.state as { idx?: number } | null)?.idx;
       if (typeof idx === "number" && idx > 0) {
-        router.back();
-        return;
+        useHistoryBack = true;
       }
     } catch {
       /* ignore */
     }
     if (
+      !useHistoryBack &&
       typeof document !== "undefined" &&
       document.referrer &&
       document.referrer.startsWith(window.location.origin)
     ) {
+      useHistoryBack = true;
+    }
+
+    if (useHistoryBack) {
+      if (blockIfGuarded({ kind: "back" })) return;
       router.back();
       return;
     }
+    if (blockIfGuarded({ kind: "href", href: fallbackHref })) return;
     router.push(fallbackHref);
   }
 
@@ -128,18 +147,41 @@ export function Field({
   label,
   error,
   className = "",
+  type,
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string | null }) {
-  const isPicker = props.type === "date" || props.type === "time" || props.type === "datetime-local";
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const isPassword = type === "password";
+  const isPicker = type === "date" || type === "time" || type === "datetime-local";
+  const inputType = isPassword ? (passwordVisible ? "text" : "password") : type;
+
   return (
     <label className="block space-y-1.5">
       <span className="text-sm font-medium text-text-strong">{label}</span>
-      <input
-        className={`w-full rounded-2xl border border-input-border bg-input-bg px-4 py-2.5 text-sm text-text outline-none transition duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20 ${
-          isPicker ? "date-input" : ""
-        } ${className}`}
-        {...props}
-      />
+      <span className="relative block">
+        <input
+          type={inputType}
+          className={`w-full rounded-2xl border border-input-border bg-input-bg px-4 py-2.5 text-sm text-text outline-none transition duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20 ${
+            isPicker ? "date-input" : ""
+          } ${isPassword ? "pr-11" : ""} ${className}`}
+          {...props}
+        />
+        {isPassword ? (
+          <button
+            type="button"
+            className="absolute right-2.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-muted transition hover:bg-soft hover:text-text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+            onClick={() => setPasswordVisible((v) => !v)}
+            aria-label={passwordVisible ? "Ocultar senha" : "Mostrar senha"}
+            aria-pressed={passwordVisible}
+          >
+            {passwordVisible ? (
+              <EyeOff size={18} strokeWidth={1.75} aria-hidden />
+            ) : (
+              <Eye size={18} strokeWidth={1.75} aria-hidden />
+            )}
+          </button>
+        ) : null}
+      </span>
       {error ? <span className="text-xs text-danger">{error}</span> : null}
     </label>
   );
@@ -811,17 +853,18 @@ export function SegmentedControl<T extends string>({
   variant?: "default" | "emphasis";
 }) {
   const emphasis = variant === "emphasis";
+  const many = options.length > 4;
   return (
     <div
       role="tablist"
       className={
-        emphasis
+        emphasis && !many
           ? `grid w-full max-w-full gap-1 rounded-full border border-line/80 bg-soft p-1 ${className}`
-          : `inline-flex max-w-full flex-wrap gap-1 overflow-x-auto rounded-full border border-line/80 bg-soft p-1 ${className}`
+          : `inline-flex max-w-full flex-wrap gap-1 rounded-2xl border border-line/80 bg-soft p-1 sm:rounded-full ${className}`
       }
       style={
-        emphasis
-          ? { gridTemplateColumns: `repeat(${Math.min(options.length, 4)}, minmax(0, 1fr))` }
+        emphasis && !many
+          ? { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }
           : undefined
       }
     >
@@ -836,7 +879,7 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(opt.value)}
             className={
               `min-w-0 rounded-full px-3 py-2 text-sm font-semibold transition duration-200 ease-out sm:px-3.5 ${
-                emphasis ? "truncate" : "shrink-0"
+                emphasis && !many ? "truncate" : "shrink-0"
               } ${
                 active
                   ? "bg-card text-text-strong shadow-[var(--shadow-soft)]"

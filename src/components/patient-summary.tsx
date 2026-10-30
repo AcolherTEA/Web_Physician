@@ -27,6 +27,7 @@ import { attentionReasons } from "@/lib/attention-reasons";
 import { SUPPORT_LEVEL_LABEL } from "@/lib/clinical-labels";
 import { higherIsBetter } from "@/lib/distribution";
 import { daysAgoKeyFortaleza, todayKeyFortaleza } from "@/lib/fortaleza-date";
+import { formatDoseDisplay } from "@/lib/medication-schedule";
 import { useAuthStore } from "@/stores/auth-store";
 
 const DAYS = 30;
@@ -258,19 +259,24 @@ export function PatientSummary({ patient }: { patient: PatientDetail }) {
             <Muted>Nenhuma medicação ativa.</Muted>
           ) : (
             <ul className="space-y-1.5">
-              {activeMeds.slice(0, 4).map((m) => (
-                <li key={m.id} className="flex items-baseline justify-between gap-3">
-                  <span className="min-w-0 truncate font-medium text-text-strong">
-                    {m.name}
-                    {m.dose ? <span className="font-normal text-muted"> · {m.dose}</span> : null}
-                  </span>
-                  {m.times?.length ? (
-                    <span className="shrink-0 text-xs tabular-nums text-muted">
-                      {m.times.map((t) => t.slice(0, 5)).join(" · ")}
+              {activeMeds.slice(0, 4).map((m) => {
+                const doseLabel = formatDoseDisplay(m.dose, m.doseUnit);
+                return (
+                  <li key={m.id} className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 truncate font-medium text-text-strong">
+                      {m.name}
+                      {doseLabel ? (
+                        <span className="font-normal text-muted"> · {doseLabel}</span>
+                      ) : null}
                     </span>
-                  ) : null}
-                </li>
-              ))}
+                    {m.times?.length ? (
+                      <span className="shrink-0 text-xs tabular-nums text-muted">
+                        {m.times.map((t) => t.slice(0, 5)).join(" · ")}
+                      </span>
+                    ) : null}
+                  </li>
+                );
+              })}
               {activeMeds.length > 4 ? (
                 <li className="text-xs text-muted">+{activeMeds.length - 4} outras</li>
               ) : null}

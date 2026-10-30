@@ -66,6 +66,23 @@ const CHART_COLORS = ["#0B4F56", "#1A9B86", "#B53A3D", "#C9852A", "#6B7C80"];
 const GRID = "#e3e7ee";
 const AXIS_TICK = { fontSize: 10, fill: "#6B7C80" } as const;
 
+const EVENT_FREQ_OPTIONS = [
+  {
+    id: "CRISIS",
+    label: "Crise",
+    dataKey: "freq_CRISIS",
+    color: "#B53A3D",
+  },
+  {
+    id: "INTERCURRENCE",
+    label: "Intercorrência",
+    dataKey: "freq_INTERCURRENCE",
+    color: "#C9852A",
+  },
+] as const;
+
+type EventFreqCode = (typeof EVENT_FREQ_OPTIONS)[number]["id"];
+
 function daysAgoIso(days: number) {
   return daysAgoKeyFortaleza(days);
 }
@@ -96,6 +113,7 @@ function AnalysisPageContent() {
   const [selectedMeds, setSelectedMeds] = useState<string[] | null>(null);
   const [compareFields, setCompareFields] = useState<string[] | null>(null);
   const [compareMeds, setCompareMeds] = useState<string[] | null>(null);
+  const [compareEvents, setCompareEvents] = useState<string[] | null>(null);
   const [showTimeline, setShowTimeline] = useState(true);
 
   const from = period === "custom" ? customFrom : daysAgoIso(Number(period));
@@ -163,6 +181,20 @@ function AnalysisPageContent() {
   const compareMedIds =
     compareMeds ??
     (data?.medications ?? []).slice(0, 2).map((m) => m.medicationId);
+
+  const availableEventCodes = useMemo(() => {
+    const present = new Set<EventFreqCode>();
+    for (const f of data?.frequency ?? []) {
+      if (f.outcomeCode !== "CRISIS" && f.outcomeCode !== "INTERCURRENCE") {
+        continue;
+      }
+      if (f.complete + f.partial <= 0) continue;
+      present.add(f.outcomeCode);
+    }
+    return EVENT_FREQ_OPTIONS.map((o) => o.id).filter((id) => present.has(id));
+  }, [data?.frequency]);
+
+  const compareEventCodes = compareEvents ?? availableEventCodes;
 
   const lineFields: AnalyticsFieldMeta[] = fieldOptions.filter((f) =>
     activeFieldCodes.includes(f.fieldCode),
@@ -318,6 +350,41 @@ function AnalysisPageContent() {
     );
   }, [data, compareFieldCodes, compareMedIds]);
 
+  const eventFreqChart = useMemo(() => {
+    if (!data || !compareEventCodes.length) return [];
+    const byDate = new Map<string, Record<string, number | string>>();
+    for (const f of data.frequency) {
+      if (!compareEventCodes.includes(f.outcomeCode)) continue;
+      const key = `freq_${f.outcomeCode}`;
+      const row = byDate.get(f.date) ?? { date: f.date };
+      row[key] = (Number(row[key] ?? 0) || 0) + f.complete + f.partial;
+      byDate.set(f.date, row);
+    }
+    for (const row of byDate.values()) {
+      for (const code of compareEventCodes) {
+        const key = `freq_${code}`;
+        if (row[key] == null) row[key] = 0;
+      }
+    }
+    return Array.from(byDate.values()).sort((a, b) =>
+      String(a.date).localeCompare(String(b.date)),
+    );
+  }, [data, compareEventCodes]);
+
+  const eventFreqSummaries = useMemo(() => {
+    return EVENT_FREQ_OPTIONS.filter((meta) =>
+      compareEventCodes.includes(meta.id),
+    ).map((meta) => {
+      const total = (data?.frequency ?? [])
+        .filter((f) => f.outcomeCode === meta.id)
+        .reduce((sum, f) => sum + f.complete + f.partial, 0);
+      return {
+        key: `freq-${meta.id}`,
+        text: `${meta.label}: ${total} no período`,
+      };
+    });
+  }, [compareEventCodes, data?.frequency]);
+
   const compareSummaries = useMemo(() => {
     const meds = medsQuery.data ?? [];
     const results: Array<{
@@ -363,6 +430,9 @@ function AnalysisPageContent() {
   );
   const compareMedMetas = (data?.medications ?? []).filter((m) =>
     compareMedIds.includes(m.medicationId),
+  );
+  const compareEventMetas = EVENT_FREQ_OPTIONS.filter((o) =>
+    compareEventCodes.includes(o.id),
   );
 
   const adminRows = useMemo(() => {
@@ -1211,6 +1281,78 @@ function AnalysisPageContent() {
                                 ))
                             : null}
                         </LineChart>
+                      </ChartBox>
+                    )}
+                  </SectionCard>
+
+                  <SectionCard
+                    title="Frequência de crises e intercorrências"
+                    description="Contagem diária no diário (sem campos de intensidade)."
+                  >
+                    <div className="mb-4 space-y-3">
+                      <ChipSelect
+                        title="Eventos"
+                        colors={EVENT_FREQ_OPTIONS.map((o) => o.color)}
+                        options={EVENT_FREQ_OPTIONS.map((o) => ({
+                          id: o.id,
+                          label: o.label,
+                        }))}
+                        values={compareEventCodes}
+                        onChange={(next) => setCompareEvents(next)}
+                      />
+                    </div>
+
+                    {eventFreqSummaries.length > 0 ? (
+                      <div className="mb-4 flex flex-wrap gap-2">
+                        {eventFreqSummaries.map((s) => (
+                          <span
+                            key={s.key}
+                            className="rounded-full bg-soft px-2.5 py-1 text-xs font-semibold text-muted"
+                          >
+                            {s.text}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {!compareEventMetas.length || eventFreqChart.length === 0 ? (
+                      <EmptyState>
+                        Selecione crises ou intercorrências com registros no
+                        período.
+                      </EmptyState>
+                    ) : (
+                      <ChartBox heightClass="h-56 sm:h-72 md:h-80">
+                        <BarChart
+                          responsive
+                          data={eventFreqChart}
+                          margin={{ top: 8, right: 8, left: -8, bottom: 4 }}
+                          style={chartFillStyle}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
+                          <XAxis
+                            dataKey="date"
+                            tick={AXIS_TICK}
+                            interval="preserveStartEnd"
+                            minTickGap={28}
+                          />
+                          <YAxis
+                            allowDecimals={false}
+                            tick={AXIS_TICK}
+                            width={36}
+                          />
+                          <Tooltip />
+                          <Legend wrapperStyle={{ fontSize: 12 }} />
+                          {compareEventMetas.map((o) => (
+                            <Bar
+                              key={o.dataKey}
+                              dataKey={o.dataKey}
+                              name={o.label}
+                              fill={o.color}
+                              radius={3}
+                              maxBarSize={28}
+                            />
+                          ))}
+                        </BarChart>
                       </ChartBox>
                     )}
                   </SectionCard>

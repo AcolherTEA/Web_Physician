@@ -4,6 +4,13 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui";
+import {
+  setNavigationBlockHandler,
+  type PendingNavigation,
+} from "@/lib/navigation-guard";
+
+const BACK_SENTINEL = "__history_back__";
+const GUARD_STATE = { __unsavedLeaveGuard: true as const };
 
 type Props = {
   dirty: boolean;
@@ -11,8 +18,17 @@ type Props = {
   onSave: () => Promise<boolean>;
 };
 
+function isGuardState(state: unknown): boolean {
+  return (
+    !!state &&
+    typeof state === "object" &&
+    (state as { __unsavedLeaveGuard?: boolean }).__unsavedLeaveGuard === true
+  );
+}
+
 /**
- * Intercepts in-app link clicks and browser unload when `dirty`.
+ * Intercepts in-app link clicks, HistoryBackButton, browser/OS back (popstate),
+ * and tab close/refresh when `dirty`.
  * Offers: permanecer · sair sem salvar · sair e salvar.
  */
 export function UnsavedLeaveGuard({ dirty, onSave }: Props) {
@@ -21,11 +37,47 @@ export function UnsavedLeaveGuard({ dirty, onSave }: Props) {
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const allowNext = useRef(false);
+  const trapArmed = useRef(false);
 
   const requestLeave = useCallback((href: string) => {
     setPendingHref(href);
     setOpen(true);
   }, []);
+
+  const armTrap = useCallback(() => {
+    if (typeof window === "undefined") return;
+    if (isGuardState(window.history.state)) {
+      trapArmed.current = true;
+      return;
+    }
+    window.history.pushState(
+      { ...(window.history.state as object | null), ...GUARD_STATE },
+      "",
+      window.location.href,
+    );
+    trapArmed.current = true;
+  }, []);
+
+  const proceed = useCallback(
+    (href: string) => {
+      allowNext.current = true;
+      setOpen(false);
+      setPendingHref(null);
+      if (href === BACK_SENTINEL) {
+        // Trap + página atual: dois passos para sair de fato.
+        if (trapArmed.current) {
+          trapArmed.current = false;
+          window.history.go(-2);
+          return;
+        }
+        router.back();
+        return;
+      }
+      trapArmed.current = false;
+      router.push(href);
+    },
+    [router],
+  );
 
   useEffect(() => {
     if (!dirty) return;
@@ -37,6 +89,54 @@ export function UnsavedLeaveGuard({ dirty, onSave }: Props) {
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
+
+  // Armadilha de histórico: o 1º "voltar" do navegador/SO só remove o trap e abre o diálogo.
+  useEffect(() => {
+    if (!dirty) {
+      trapArmed.current = false;
+      return;
+    }
+
+    armTrap();
+
+    function onPopState() {
+      if (allowNext.current) {
+        allowNext.current = false;
+        trapArmed.current = false;
+        return;
+      }
+      // Reposiciona o trap e pergunta antes de sair.
+      armTrap();
+      requestLeave(BACK_SENTINEL);
+    }
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [dirty, armTrap, requestLeave]);
+
+  useEffect(() => {
+    if (!dirty) {
+      setNavigationBlockHandler(null);
+      return;
+    }
+
+    setNavigationBlockHandler((nav: PendingNavigation) => {
+      if (allowNext.current) {
+        allowNext.current = false;
+        return false;
+      }
+      if (nav.kind === "back") {
+        requestLeave(BACK_SENTINEL);
+        return true;
+      }
+      const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (nav.href === current) return false;
+      requestLeave(nav.href);
+      return true;
+    });
+
+    return () => setNavigationBlockHandler(null);
+  }, [dirty, requestLeave]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -68,7 +168,6 @@ export function UnsavedLeaveGuard({ dirty, onSave }: Props) {
       const next = `${url.pathname}${url.search}${url.hash}`;
       const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
       if (next === current) return;
-      // Stay within the same consultation page (e.g. hash) — allow
       if (url.pathname === window.location.pathname && url.search === window.location.search) {
         return;
       }
@@ -89,11 +188,7 @@ export function UnsavedLeaveGuard({ dirty, onSave }: Props) {
 
   function leaveWithoutSaving() {
     if (!pendingHref) return;
-    const href = pendingHref;
-    allowNext.current = true;
-    setOpen(false);
-    setPendingHref(null);
-    router.push(href);
+    proceed(pendingHref);
   }
 
   async function leaveAndSave() {
@@ -102,11 +197,7 @@ export function UnsavedLeaveGuard({ dirty, onSave }: Props) {
     try {
       const ok = await onSave();
       if (!ok) return;
-      const href = pendingHref;
-      allowNext.current = true;
-      setOpen(false);
-      setPendingHref(null);
-      router.push(href);
+      proceed(pendingHref);
     } finally {
       setBusy(false);
     }

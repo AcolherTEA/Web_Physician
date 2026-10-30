@@ -19,7 +19,7 @@ import { friendlyError } from "@/lib/api/client";
 import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
 import { adminStatusBadge, adminStatusLabel } from "@/lib/display-status";
 import { daysAgoKeyFortaleza, formatDateTimePt, todayKeyFortaleza } from "@/lib/fortaleza-date";
-import { scheduleModeLabel } from "@/lib/medication-schedule";
+import { formatDoseDisplay, scheduleModeLabel } from "@/lib/medication-schedule";
 import { useAuthStore } from "@/stores/auth-store";
 
 const DOSE_UNITS = ["ML", "MG", "G", "MCG", "DROP", "CAPSULE", "TABLET", "SACHET", "IU", "PUFF", "OTHER"];
@@ -225,15 +225,16 @@ export default function MedicationsPage() {
 }
 
 function MedicationCard({ med, onDelete }: { med: Medication; onDelete: () => void }) {
+  const doseLabel = formatDoseDisplay(med.dose, med.doseUnit);
   return (
     <div className="rounded-2xl border border-line bg-card shadow-[var(--shadow-card)] p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="font-semibold text-text-strong">
             {med.name}{" "}
-            <span className="text-sm font-normal text-muted">
-              {med.dose} {med.doseUnit}
-            </span>
+            {doseLabel ? (
+              <span className="text-sm font-normal text-muted">{doseLabel}</span>
+            ) : null}
           </p>
           <p className="text-xs text-muted">
             {med.active ? "Ativa" : "Inativa"} · {scheduleModeLabel(med.scheduleMode)}

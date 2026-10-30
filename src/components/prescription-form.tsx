@@ -11,6 +11,7 @@ import {
   SCHEDULE_OPTIONS,
   draftToSaveBody,
   emptyPrescriptionDraft,
+  formatDoseDisplay,
   scheduleModeLabel,
   suggestTimes,
   type PeriodOfDay,
@@ -106,7 +107,9 @@ export function PrescriptionForm({ pending, onSubmit }: Props) {
               <div>
                 <p className="font-semibold text-text-strong">
                   {item.name}
-                  {item.doseAmount ? ` · ${item.doseAmount} ${item.doseUnit}` : ""}
+                  {item.doseAmount
+                    ? ` · ${formatDoseDisplay(item.doseAmount, item.doseUnit)}`
+                    : ""}
                 </p>
                 <p className="text-xs text-muted">
                   {scheduleModeLabel(item.scheduleMode)} · {suggestTimes(item).join(", ")}

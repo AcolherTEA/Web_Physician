@@ -38,7 +38,7 @@ import {
   type Consultation,
   type ConsultationStatus,
 } from "@/lib/api/consultations";
-import { scheduleModeLabel } from "@/lib/medication-schedule";
+import { formatDoseDisplay, scheduleModeLabel } from "@/lib/medication-schedule";
 import { useAuthStore } from "@/stores/auth-store";
 
 function statusLabel(status: ConsultationStatus) {
@@ -348,14 +348,21 @@ function ConsultationDetailEditor({
               <EmptyState>Nenhuma medicação vinculada ainda.</EmptyState>
             ) : (
               <ul className="mb-4 space-y-2">
-                {linkedMeds.map((m) => (
+                {linkedMeds.map((m) => {
+                  const doseLabel = formatDoseDisplay(m.dose, m.doseUnit);
+                  return (
                   <li
                     key={m.id}
                     className="rounded-xl border border-line bg-soft/50 px-3 py-2 text-sm"
                   >
                     <p className="font-semibold text-text-strong">
                       {m.name}
-                      {m.dose ? <span className="font-normal text-muted"> · {m.dose}</span> : null}
+                      {doseLabel ? (
+                        <span className="font-normal text-muted">
+                          {" "}
+                          · {doseLabel}
+                        </span>
+                      ) : null}
                     </p>
                     <p className="text-xs text-muted">
                       {scheduleModeLabel(m.scheduleMode)}
@@ -368,7 +375,8 @@ function ConsultationDetailEditor({
                         : " · alterada aqui"}
                     </p>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
             {editable ? (
