@@ -1,5 +1,6 @@
 import { apiFetch, apiFetchRaw } from "./client";
 import type { Medication } from "./clinical";
+import { appendPageParams, type PageResponse } from "./pagination";
 
 export type ConsultationStatus = "SCHEDULED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
 
@@ -58,8 +59,16 @@ export type UpdateConsultationBody = {
   clinicalNotes?: string;
 };
 
-export function listConsultations(patientId: string) {
-  return apiFetch<Consultation[]>(`/api/v1/patients/${patientId}/consultations`);
+export function listConsultations(
+  patientId: string,
+  params?: { page?: number; size?: number },
+) {
+  const search = new URLSearchParams();
+  appendPageParams(search, params?.page, params?.size);
+  const qs = search.toString();
+  return apiFetch<PageResponse<Consultation>>(
+    `/api/v1/patients/${patientId}/consultations${qs ? `?${qs}` : ""}`,
+  );
 }
 
 export function listMyConsultations(fromIso: string, toIso: string) {

@@ -75,3 +75,40 @@ export function beforeAfterMean(
   const deltaPct = Math.round(((b - a) / Math.abs(base)) * 100);
   return { before: Math.round(a * 10) / 10, after: Math.round(b * 10) / 10, deltaPct };
 }
+
+/** "2026-10-04" → "04/10/2026" (ou "04/10" sem o ano). */
+export function isoDayLabel(value: string, withYear = true): string {
+  const iso = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!iso) return String(value);
+  return withYear ? `${iso[3]}/${iso[2]}/${iso[1]}` : `${iso[3]}/${iso[2]}`;
+}
+
+function formatScore(value: number) {
+  return value.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+/**
+ * Tendência em pontos da escala ("melhorou (2,9 → 3,6)"), não em %: são escalas ordinais.
+ * Exige ≥6 respostas (com menos, começo × fim é ruído) e segue a direção clínica do campo:
+ * `higherIsBetter=false` (ex.: intensidade de crise) faz uma subida contar como piora.
+ */
+export function scoreTrend(
+  label: string,
+  points: NumericPoint[],
+  higherIsBetter = true,
+): { text: string; tone: "up" | "down" | "flat" } | null {
+  const sorted = [...points].sort((a, b) => a.at.localeCompare(b.at));
+  if (sorted.length < 6) return null;
+  const window = sorted.length >= 14 ? 7 : Math.floor(sorted.length / 2);
+  const avg = (arr: NumericPoint[]) => arr.reduce((s, p) => s + p.value, 0) / arr.length;
+  const a = avg(sorted.slice(0, window));
+  const b = avg(sorted.slice(-window));
+  const name = label.replace(/\?\s*$/, "");
+  const change = `${formatScore(a)} → ${formatScore(b)}`;
+  if (Math.abs(b - a) < 0.3) return { text: `${name}: estável (${change})`, tone: "flat" };
+  const improved = higherIsBetter ? b > a : b < a;
+  return {
+    text: `${name}: ${improved ? "melhorou" : "piorou"} (${change})`,
+    tone: improved ? "up" : "down",
+  };
+}

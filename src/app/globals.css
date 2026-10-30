@@ -31,6 +31,8 @@
   --shadow-soft: 0 2px 12px rgba(16, 37, 36, 0.05);
   --radius-card: 1.25rem;
   --radius-control: 9999px;
+  --sk: #e6e9ef;
+  --sk-hi: #f3f5f8;
 }
 
 @theme inline {
@@ -110,6 +112,36 @@ input[type="time"]::-webkit-datetime-edit-fields-wrapper {
 
 .font-display {
   font-family: var(--font-display), Georgia, "Times New Roman", serif;
+}
+
+/* Skeleton shimmer (layout placeholder while loading) */
+.skeleton-shimmer {
+  background: var(--sk);
+  position: relative;
+  overflow: hidden;
+}
+
+.skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--sk-hi), transparent);
+  transform: translateX(-100%);
+  animation: skeleton-shimmer 1.4s infinite;
+}
+
+@keyframes skeleton-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer::after {
+    animation: none;
+    transform: none;
+    opacity: 0.5;
+  }
 }
 
 @keyframes panel-fade-in {

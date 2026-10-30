@@ -2,9 +2,10 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useState } from "react";
 
 import { ManageConsultationActions } from "@/components/manage-consultation-actions";
+import { PageSkeleton } from "@/components/skeleton";
 import { PrescriptionForm } from "@/components/prescription-form";
 import { UnsavedLeaveGuard } from "@/components/unsaved-leave-guard";
 import {
@@ -33,6 +34,7 @@ import {
   startConsultation,
   updateConsultation,
   uploadConsultationAttachment,
+  type Consultation,
   type ConsultationStatus,
 } from "@/lib/api/consultations";
 import { scheduleModeLabel } from "@/lib/medication-schedule";
@@ -66,78 +68,50 @@ function statusVariant(status: ConsultationStatus): "pending" | "success" | "mut
   }
 }
 
-export default function ConsultationDetailPage() {
-  const params = useParams<{ id: string; consultationId: string }>();
-  const patientId = params.id;
-  const consultationId = params.consultationId;
-  const session = useAuthStore((s) => s.session);
+function consultationDraft(c: Consultation) {
+  return {
+    title: c.title ?? "",
+    anamnesis: c.anamnesis ?? "",
+    recommendations: c.recommendations ?? "",
+    clinicalNotes: c.clinicalNotes ?? "",
+  };
+}
+
+function ConsultationDetailEditor({
+  c,
+  patientId,
+  consultationId,
+  attachments,
+  allMeds,
+  consultError,
+}: {
+  c: Consultation;
+  patientId: string;
+  consultationId: string;
+  attachments: AttachmentMeta[];
+  allMeds: Medication[];
+  consultError: unknown;
+}) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const initial = consultationDraft(c);
+  const [anamnesis, setAnamnesis] = useState(initial.anamnesis);
+  const [recommendations, setRecommendations] = useState(initial.recommendations);
+  const [clinicalNotes, setClinicalNotes] = useState(initial.clinicalNotes);
+  const [title, setTitle] = useState(initial.title);
+  const [savedSnapshot, setSavedSnapshot] = useState(initial);
 
-  const [anamnesis, setAnamnesis] = useState("");
-  const [recommendations, setRecommendations] = useState("");
-  const [clinicalNotes, setClinicalNotes] = useState("");
-  const [title, setTitle] = useState("");
-  const savedSnapshot = useRef({ title: "", anamnesis: "", recommendations: "", clinicalNotes: "" });
-  const hydrated = useRef(false);
-  const [saveEpoch, setSaveEpoch] = useState(0);
+  const editable = c.status === "IN_PROGRESS" || c.status === "SCHEDULED";
 
-  const consult = useQuery({
-    queryKey: ["consultation", patientId, consultationId],
-    queryFn: () => getConsultation(patientId, consultationId),
-    enabled: !!session && !!patientId && !!consultationId,
-  });
-
-  const attachments = useQuery({
-    queryKey: ["consultation-attachments", patientId, consultationId],
-    queryFn: () => listAttachments(patientId, "CONSULTATION"),
-    enabled: !!session && !!patientId,
-  });
-
-  const allMeds = useQuery({
-    queryKey: ["medications", patientId],
-    queryFn: () => listMedications(patientId),
-    enabled: !!session && !!patientId,
-  });
-
-  useEffect(() => {
-    hydrated.current = false;
-  }, [consultationId]);
-
-  useEffect(() => {
-    const c = consult.data;
-    if (!c || hydrated.current) return;
-    const next = {
-      title: c.title ?? "",
-      anamnesis: c.anamnesis ?? "",
-      recommendations: c.recommendations ?? "",
-      clinicalNotes: c.clinicalNotes ?? "",
-    };
-    setTitle(next.title);
-    setAnamnesis(next.anamnesis);
-    setRecommendations(next.recommendations);
-    setClinicalNotes(next.clinicalNotes);
-    savedSnapshot.current = next;
-    hydrated.current = true;
-  }, [consult.data]);
-
-  const editable =
-    consult.data?.status === "IN_PROGRESS" || consult.data?.status === "SCHEDULED";
-
-  const dirty = useMemo(() => {
-    if (!editable || !hydrated.current) return false;
-    const s = savedSnapshot.current;
-    return (
-      title !== s.title ||
-      anamnesis !== s.anamnesis ||
-      recommendations !== s.recommendations ||
-      clinicalNotes !== s.clinicalNotes
-    );
-  }, [editable, title, anamnesis, recommendations, clinicalNotes, saveEpoch]);
+  const dirty =
+    editable &&
+    (title !== savedSnapshot.title ||
+      anamnesis !== savedSnapshot.anamnesis ||
+      recommendations !== savedSnapshot.recommendations ||
+      clinicalNotes !== savedSnapshot.clinicalNotes);
 
   function markSaved() {
-    savedSnapshot.current = { title, anamnesis, recommendations, clinicalNotes };
-    setSaveEpoch((n) => n + 1);
+    setSavedSnapshot({ title, anamnesis, recommendations, clinicalNotes });
   }
 
   const save = useMutation({
@@ -188,7 +162,6 @@ export default function ConsultationDetailPage() {
     mutationFn: () => reopenConsultation(patientId, consultationId),
     onSuccess: async () => {
       setError(null);
-      hydrated.current = false;
       await queryClient.invalidateQueries({ queryKey: ["consultation", patientId, consultationId] });
       await queryClient.invalidateQueries({ queryKey: ["consultations", patientId] });
       await queryClient.invalidateQueries({ queryKey: ["my-consultations"] });
@@ -224,17 +197,14 @@ export default function ConsultationDetailPage() {
     save.mutate();
   }
 
-  const c = consult.data;
   const linkedMeds: Medication[] =
-    c?.prescriptions?.length
+    c.prescriptions?.length
       ? c.prescriptions
-      : (allMeds.data ?? []).filter(
+      : allMeds.filter(
           (m) =>
             m.originConsultationId === consultationId || m.lastConsultationId === consultationId,
         );
-  const consultFiles: AttachmentMeta[] = (attachments.data ?? []).filter(
-    (a) => a.entityId === consultationId,
-  );
+  const consultFiles: AttachmentMeta[] = attachments.filter((a) => a.entityId === consultationId);
 
   async function saveDraft(): Promise<boolean> {
     try {
@@ -254,7 +224,7 @@ export default function ConsultationDetailPage() {
         subtitle={
           c
             ? `${statusLabel(c.status)}${dirty ? " · alterações não salvas" : ""}`
-            : "Carregando…"
+            : undefined
         }
         actions={
           <div className="flex flex-wrap gap-2">
@@ -322,12 +292,9 @@ export default function ConsultationDetailPage() {
       ) : null}
 
       <ErrorText>{error}</ErrorText>
-      <ErrorText>{consult.error ? authErrorMessage(consult.error) : null}</ErrorText>
+      <ErrorText>{consultError ? authErrorMessage(consultError) : null}</ErrorText>
 
-      {consult.isLoading || !c ? (
-        <p className="text-sm text-muted">Carregando consulta…</p>
-      ) : (
-        <form className="space-y-5" onSubmit={onSave}>
+      <form className="space-y-5" onSubmit={onSave}>
           <SectionCard title="Identificação">
             <Field
               label="Título"
@@ -447,7 +414,50 @@ export default function ConsultationDetailPage() {
             </div>
           ) : null}
         </form>
-      )}
     </div>
+  );
+}
+
+export default function ConsultationDetailPage() {
+  const params = useParams<{ id: string; consultationId: string }>();
+  const patientId = params.id;
+  const consultationId = params.consultationId;
+  const session = useAuthStore((s) => s.session);
+
+  const consult = useQuery({
+    queryKey: ["consultation", patientId, consultationId],
+    queryFn: () => getConsultation(patientId, consultationId),
+    enabled: !!session && !!patientId && !!consultationId,
+  });
+
+  const attachments = useQuery({
+    queryKey: ["consultation-attachments", patientId, consultationId],
+    queryFn: () => listAttachments(patientId, "CONSULTATION"),
+    enabled: !!session && !!patientId,
+  });
+
+  const allMeds = useQuery({
+    queryKey: ["medications", patientId],
+    queryFn: () => listMedications(patientId),
+    enabled: !!session && !!patientId,
+  });
+
+  const c = consult.data;
+  const editorKey = `${consultationId}-${consult.dataUpdatedAt ?? "loading"}`;
+
+  if (consult.isLoading || !c) {
+    return <PageSkeleton variant="form" />;
+  }
+
+  return (
+    <ConsultationDetailEditor
+      key={editorKey}
+      c={c}
+      patientId={patientId}
+      consultationId={consultationId}
+      attachments={attachments.data ?? []}
+      allMeds={allMeds.data ?? []}
+      consultError={consult.error}
+    />
   );
 }

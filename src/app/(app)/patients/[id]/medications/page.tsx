@@ -16,6 +16,7 @@ import {
   type Medication,
 } from "@/lib/api/clinical";
 import { friendlyError } from "@/lib/api/client";
+import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
 import { useAuthStore } from "@/stores/auth-store";
 
 const DOSE_UNITS = ["ML", "MG", "G", "MCG", "DROP", "CAPSULE", "TABLET", "SACHET", "IU", "PUFF", "OTHER"];
@@ -40,7 +41,7 @@ export default function MedicationsPage() {
   });
   const admins = useQuery({
     queryKey: ["administrations", patientId],
-    queryFn: () => listAdministrations(patientId),
+    queryFn: () => listAdministrations(patientId, undefined, undefined, { size: MAX_PAGE_SIZE }),
     enabled: !!session && !!patientId,
   });
 
@@ -83,7 +84,8 @@ export default function MedicationsPage() {
     create.mutate();
   }
 
-  const adherence = summarizeAdherence(admins.data ?? []);
+  const adminRows = pageContent(admins.data);
+  const adherence = summarizeAdherence(adminRows);
 
   if (meds.isLoading) return <PageSkeleton variant="list" />;
   if (meds.error) {
@@ -176,7 +178,7 @@ export default function MedicationsPage() {
       </h2>
       {admins.isLoading ? (
         <Skeleton className="h-32 w-full rounded-2xl" />
-      ) : !(admins.data?.length) ? (
+      ) : !adminRows.length ? (
         <EmptyState>Nenhuma administração registrada.</EmptyState>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-line bg-card shadow-[var(--shadow-card)]">
@@ -189,7 +191,7 @@ export default function MedicationsPage() {
               </tr>
             </thead>
             <tbody>
-              {admins.data.slice(0, 40).map((a) => (
+              {adminRows.slice(0, 40).map((a) => (
                 <tr key={a.id} className="border-b border-line last:border-0">
                   <td className="px-4 py-3 text-muted">{a.administeredAt}</td>
                   <td className="px-4 py-3 font-medium">

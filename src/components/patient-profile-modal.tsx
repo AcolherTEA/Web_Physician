@@ -21,12 +21,9 @@ export function PatientProfileModal({ patientId, open, onClose, initialPath = ""
   const [mode, setMode] = useState<ViewMode>("floating");
 
   useEffect(() => {
-    if (!open) {
-      setMode("floating");
-      return;
-    }
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") closeModal();
     };
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
@@ -35,7 +32,12 @@ export function PatientProfileModal({ patientId, open, onClose, initialPath = ""
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-  }, [open, onClose]);
+  }, [open]);
+
+  function closeModal() {
+    setMode("floating");
+    onClose();
+  }
 
   if (!open) return null;
 
@@ -44,7 +46,7 @@ export function PatientProfileModal({ patientId, open, onClose, initialPath = ""
   const fullscreen = mode === "fullscreen";
 
   function openAsPage() {
-    onClose();
+    closeModal();
     router.push(profilePath);
   }
 
@@ -61,7 +63,7 @@ export function PatientProfileModal({ patientId, open, onClose, initialPath = ""
         type="button"
         className="absolute inset-0 bg-black/45 backdrop-blur-[2px]"
         aria-label="Fechar perfil"
-        onClick={onClose}
+        onClick={closeModal}
       />
       <div
         className={`relative flex h-full w-full flex-col overflow-hidden border border-line bg-shell shadow-2xl transition-[max-width,border-radius] duration-200 ${
@@ -115,7 +117,7 @@ export function PatientProfileModal({ patientId, open, onClose, initialPath = ""
               <ExternalLink size={16} />
               Ir ao perfil
             </Button>
-            <Button type="button" variant="secondary" onClick={onClose} className="shrink-0">
+            <Button type="button" variant="secondary" onClick={closeModal} className="shrink-0">
               <X size={16} />
               Fechar
             </Button>

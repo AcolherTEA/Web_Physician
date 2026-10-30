@@ -5,6 +5,7 @@ import { FormEvent, useState } from "react";
 import { useParams } from "next/navigation";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Skeleton } from "@/components/skeleton";
 import { Button, EmptyState, ErrorText, PageHeader } from "@/components/ui";
 import {
   createClinicalNote,
@@ -79,7 +80,11 @@ export default function ClinicalNotesPage() {
       </form>
 
       {query.isLoading ? (
-        <p className="text-sm text-muted">Carregando…</p>
+        <div className="space-y-3" role="status" aria-label="Carregando notas">
+          {Array.from({ length: 3 }, (_, i) => (
+            <Skeleton key={i} className="h-24 w-full rounded-2xl" />
+          ))}
+        </div>
       ) : !(query.data?.length) ? (
         <EmptyState>Nenhuma nota ainda.</EmptyState>
       ) : (

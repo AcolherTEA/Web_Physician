@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { PageSkeleton, QueryErrorState } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
@@ -150,61 +150,36 @@ function OutcomeToggleRow({
   );
 }
 
-export default function PatientMonitorsPage() {
-  const params = useParams<{ id: string }>();
-  const patientId = params.id;
-  const session = useAuthStore((s) => s.session);
+function PatientMonitorsEditor({
+  patientId,
+  catalog,
+  existingMonitors,
+  initialActive,
+}: {
+  patientId: string;
+  catalog: OutcomeCatalogItem[];
+  existingMonitors: OutcomeMonitor[];
+  initialActive: string[];
+}) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
-
-  const catalogQuery = useQuery({
-    queryKey: ["outcome-catalog"],
-    queryFn: listOutcomeCatalog,
-    enabled: !!session,
-    staleTime: 5 * 60_000,
-  });
-
-  const monitorsQuery = useQuery({
-    queryKey: ["outcome-monitors", patientId],
-    queryFn: () => listOutcomeMonitors(patientId),
-    enabled: !!session && !!patientId,
-  });
-
-  useEffect(() => {
-    const active = (monitorsQuery.data ?? [])
-      .filter((m) => m.active)
-      .map((m) => m.outcomeCode);
-    if (active.length || monitorsQuery.isSuccess) {
-      setSelected(new Set(active));
-    }
-  }, [monitorsQuery.data, monitorsQuery.isSuccess]);
+  const [selected, setSelected] = useState(() => new Set(initialActive));
 
   const mandatory = useMemo(
-    () => (catalogQuery.data ?? []).filter((c) => c.mandatory),
-    [catalogQuery.data],
+    () => catalog.filter((c) => c.mandatory),
+    [catalog],
   );
   const scheduled = useMemo(
-    () => (catalogQuery.data ?? []).filter((c) => c.defaultCadence !== "ADHOC" && !c.mandatory),
-    [catalogQuery.data],
+    () => catalog.filter((c) => c.defaultCadence !== "ADHOC" && !c.mandatory),
+    [catalog],
   );
   const optionalAdhoc = useMemo(
-    () =>
-      (catalogQuery.data ?? []).filter(
-        (c) => c.defaultCadence === "ADHOC" && !c.mandatory,
-      ),
-    [catalogQuery.data],
+    () => catalog.filter((c) => c.defaultCadence === "ADHOC" && !c.mandatory),
+    [catalog],
   );
 
   const save = useMutation({
-    mutationFn: () => {
-      const catalog = catalogQuery.data ?? [];
-      const existing = monitorsQuery.data ?? [];
-      return saveOutcomeMonitors(
-        patientId,
-        buildSavePayload(catalog, existing, selected),
-      );
-    },
+    mutationFn: () => saveOutcomeMonitors(patientId, buildSavePayload(catalog, existingMonitors, selected)),
     onSuccess: async () => {
       toast.success("Acompanhamento atualizado.");
       await Promise.all([
@@ -230,27 +205,6 @@ export default function PatientMonitorsPage() {
     });
   }
 
-  if (catalogQuery.isLoading || monitorsQuery.isLoading) {
-    return <PageSkeleton variant="list" />;
-  }
-
-  if (catalogQuery.error) {
-    return (
-      <QueryErrorState
-        message={friendlyError(catalogQuery.error)}
-        onRetry={() => void catalogQuery.refetch()}
-      />
-    );
-  }
-  if (monitorsQuery.error) {
-    return (
-      <QueryErrorState
-        message={friendlyError(monitorsQuery.error)}
-        onRetry={() => void monitorsQuery.refetch()}
-      />
-    );
-  }
-
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start gap-3">
@@ -264,11 +218,7 @@ export default function PatientMonitorsPage() {
             disponíveis.
           </p>
         </div>
-        <Button
-          type="button"
-          onClick={() => save.mutate()}
-          disabled={save.isPending || !catalogQuery.data?.length}
-        >
+        <Button type="button" onClick={() => save.mutate()} disabled={save.isPending || !catalog.length}>
           {save.isPending ? "Salvando…" : "Salvar"}
         </Button>
       </div>
@@ -329,5 +279,59 @@ export default function PatientMonitorsPage() {
         </SectionCard>
       ) : null}
     </div>
+  );
+}
+
+export default function PatientMonitorsPage() {
+  const params = useParams<{ id: string }>();
+  const patientId = params.id;
+  const session = useAuthStore((s) => s.session);
+
+  const catalogQuery = useQuery({
+    queryKey: ["outcome-catalog"],
+    queryFn: listOutcomeCatalog,
+    enabled: !!session,
+    staleTime: 5 * 60_000,
+  });
+
+  const monitorsQuery = useQuery({
+    queryKey: ["outcome-monitors", patientId],
+    queryFn: () => listOutcomeMonitors(patientId),
+    enabled: !!session && !!patientId,
+  });
+
+  if (catalogQuery.isLoading || monitorsQuery.isLoading) {
+    return <PageSkeleton variant="list" />;
+  }
+
+  if (catalogQuery.error) {
+    return (
+      <QueryErrorState
+        message={friendlyError(catalogQuery.error)}
+        onRetry={() => void catalogQuery.refetch()}
+      />
+    );
+  }
+  if (monitorsQuery.error) {
+    return (
+      <QueryErrorState
+        message={friendlyError(monitorsQuery.error)}
+        onRetry={() => void monitorsQuery.refetch()}
+      />
+    );
+  }
+
+  const catalog = catalogQuery.data ?? [];
+  const existingMonitors = monitorsQuery.data ?? [];
+  const initialActive = existingMonitors.filter((m) => m.active).map((m) => m.outcomeCode);
+
+  return (
+    <PatientMonitorsEditor
+      key={`${patientId}-${monitorsQuery.dataUpdatedAt}`}
+      patientId={patientId}
+      catalog={catalog}
+      existingMonitors={existingMonitors}
+      initialActive={initialActive}
+    />
   );
 }

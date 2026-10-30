@@ -87,7 +87,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function EditPatientModal({ patient, open, onClose }: Props) {
+function EditPatientModalForm({ patient, onClose }: { patient: PatientDetail; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [fullName, setFullName] = useState(patient.fullName);
@@ -106,17 +106,6 @@ export function EditPatientModal({ patient, open, onClose }: Props) {
 
   useEffect(() => {
     if (!open) return;
-    setFullName(patient.fullName);
-    setBirthDate(patient.birthDate);
-    setSex(normalizeSex(patient.sex));
-    setMunicipality(cleanPlaceholder(patient.municipality));
-    setEmergencyContactName(cleanPlaceholder(patient.emergencyContactName));
-    setEmergencyContactPhone(cleanPlaceholder(patient.emergencyContactPhone));
-    setEmergencyContactRelation(patient.emergencyContactRelation?.trim() || "");
-  }, [open, patient]);
-
-  useEffect(() => {
-    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
@@ -127,7 +116,7 @@ export function EditPatientModal({ patient, open, onClose }: Props) {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-  }, [open, onClose]);
+  }, [onClose]);
 
   const save = useMutation({
     mutationFn: () =>
@@ -164,8 +153,6 @@ export function EditPatientModal({ patient, open, onClose }: Props) {
     }
     save.mutate();
   }
-
-  if (!open) return null;
 
   return (
     <div
@@ -267,6 +254,11 @@ export function EditPatientModal({ patient, open, onClose }: Props) {
       </div>
     </div>
   );
+}
+
+export function EditPatientModal({ patient, open, onClose }: Props) {
+  if (!open) return null;
+  return <EditPatientModalForm key={patient.id} patient={patient} onClose={onClose} />;
 }
 
 export function EditPatientButton({

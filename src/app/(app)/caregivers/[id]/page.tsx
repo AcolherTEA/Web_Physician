@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 
 import { PatientEntryModal, type PatientEntryTarget } from "@/components/patient-entry-modal";
+import { PageSkeleton } from "@/components/skeleton";
 import {
   Avatar,
   EmptyState,
@@ -28,7 +29,14 @@ export default function CaregiverDetailPage() {
     enabled: !!session && !!params.id,
   });
 
-  if (query.isLoading) return <p className="text-sm text-muted">Carregando…</p>;
+  if (query.isLoading) {
+    return (
+      <div>
+        <HistoryBackButton fallbackHref="/caregivers" className="mb-4" />
+        <PageSkeleton variant="list" />
+      </div>
+    );
+  }
   if (query.error) return <ErrorText>{authErrorMessage(query.error)}</ErrorText>;
   const caregiver = query.data;
   if (!caregiver) return <EmptyState>Cuidador não encontrado.</EmptyState>;

@@ -9,11 +9,13 @@ import {
   EditPatientButton,
   EditPatientModal,
 } from "@/components/edit-patient-modal";
+import { PatientSummary } from "@/components/patient-summary";
 import { PageSkeleton, QueryErrorState, Skeleton } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
 import { Badge, Button, EmptyState, Field, SectionCard } from "@/components/ui";
 import { friendlyError } from "@/lib/api/client";
 import { listConsultations } from "@/lib/api/consultations";
+import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
 import {
   createCaregiverInvite,
   getPatient,
@@ -63,12 +65,12 @@ export default function PatientDetailPage() {
 
   const consultationsQuery = useQuery({
     queryKey: ["consultations", patientId],
-    queryFn: () => listConsultations(patientId),
+    queryFn: () => listConsultations(patientId, { size: MAX_PAGE_SIZE }),
     enabled: !!session && !!patientId,
   });
 
   const inProgress = useMemo(
-    () => (consultationsQuery.data ?? []).find((c) => c.status === "IN_PROGRESS"),
+    () => pageContent(consultationsQuery.data).find((c) => c.status === "IN_PROGRESS"),
     [consultationsQuery.data],
   );
 
@@ -135,6 +137,8 @@ export default function PatientDetailPage() {
           </Link>
         </div>
       ) : null}
+
+      <PatientSummary patient={patient} />
 
       <div className="grid gap-5 lg:grid-cols-2">
         <SectionCard

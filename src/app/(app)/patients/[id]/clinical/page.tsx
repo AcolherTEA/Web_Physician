@@ -3,12 +3,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { useParams } from "next/navigation";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 
 import { SoftDateField } from "@/components/soft-date-field";
-import { PageSkeleton, QueryErrorState } from "@/components/skeleton";
+import { PageSkeleton, QueryErrorState, Skeleton } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
-import { Button, Field, PageHeader, SectionCard, SoftSelect } from "@/components/ui";
+import { Button, Field, PageHeader, SectionCard, SoftMultiSelect, SoftSelect } from "@/components/ui";
 import { friendlyError } from "@/lib/api/client";
 import {
   listClinicalCatalog,
@@ -16,6 +16,7 @@ import {
   type AllergyBody,
   type ClinicalTraitBody,
   getPatient,
+  type PatientDetail,
 } from "@/lib/api/patients";
 import {
   ALLERGY_TYPE_LABEL,
@@ -45,91 +46,74 @@ function cleanPlaceholder(value?: string | null) {
   return value.trim();
 }
 
-export default function PatientClinicalPage() {
-  const params = useParams<{ id: string }>();
-  const patientId = params.id;
-  const session = useAuthStore((s) => s.session);
+function initialClinicalState(p: PatientDetail) {
+  const codes = new Set<string>();
+  const customs: CustomTrait[] = [];
+  for (const t of p.clinicalTraits ?? []) {
+    if (t.catalogCode) {
+      codes.add(t.catalogCode);
+    } else if (t.customLabel && t.category) {
+      customs.push({
+        key: `custom:${t.category}:${t.customLabel.trim().toLowerCase()}`,
+        category: t.category,
+        label: t.customLabel.trim(),
+      });
+    }
+  }
+  return {
+    diagnosisConfirmed: !!p.clinicalProfile?.diagnosisConfirmed,
+    diagnosisDate: p.clinicalProfile?.diagnosisDate ?? "",
+    supportLevel: (p.clinicalProfile?.autismSupportLevel ?? "NOT_INFORMED") as AutismSupportLevel,
+    notes: p.notes ?? "",
+    selectedTraitCodes: codes,
+    customTraits: customs,
+    allergies: (p.allergies ?? []).map((a) => ({
+      allergyType: a.allergyType,
+      substance: a.substance,
+      reactionNotes: a.reactionNotes,
+      observedFrom: a.observedFrom,
+    })),
+  };
+}
+
+function PatientClinicalForm({
+  patient,
+  patientId,
+  catalog,
+  catalogLoading,
+}: {
+  patient: PatientDetail;
+  patientId: string;
+  catalog: Awaited<ReturnType<typeof listClinicalCatalog>>;
+  catalogLoading: boolean;
+}) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const init = initialClinicalState(patient);
 
-  const [diagnosisConfirmed, setDiagnosisConfirmed] = useState(false);
-  const [diagnosisDate, setDiagnosisDate] = useState("");
-  const [supportLevel, setSupportLevel] = useState<AutismSupportLevel>("NOT_INFORMED");
-  const [notes, setNotes] = useState("");
-  const [selectedTraitCodes, setSelectedTraitCodes] = useState<Set<string>>(new Set());
-  const [customTraits, setCustomTraits] = useState<CustomTrait[]>([]);
+  const [diagnosisConfirmed, setDiagnosisConfirmed] = useState(init.diagnosisConfirmed);
+  const [diagnosisDate, setDiagnosisDate] = useState(init.diagnosisDate);
+  const [supportLevel, setSupportLevel] = useState<AutismSupportLevel>(init.supportLevel);
+  const [notes, setNotes] = useState(init.notes);
+  const [selectedTraitCodes, setSelectedTraitCodes] = useState(init.selectedTraitCodes);
+  const [customTraits, setCustomTraits] = useState(init.customTraits);
   const [customDraft, setCustomDraft] = useState<Partial<Record<ClinicalCatalogCategory, string>>>(
     {},
   );
-  const [allergies, setAllergies] = useState<AllergyBody[]>([]);
+  const [allergies, setAllergies] = useState<AllergyBody[]>(init.allergies);
   const [allergyType, setAllergyType] = useState<AllergyType>("FOOD");
   const [allergySubstance, setAllergySubstance] = useState("");
   const [allergyReaction, setAllergyReaction] = useState("");
 
-  const query = useQuery({
-    queryKey: ["patient", patientId],
-    queryFn: () => getPatient(patientId),
-    enabled: !!session && !!patientId,
-  });
-
-  const catalogQuery = useQuery({
-    queryKey: ["clinical-catalog"],
-    queryFn: () => listClinicalCatalog(),
-    enabled: !!session,
-    staleTime: 60_000,
-  });
-
-  useEffect(() => {
-    const p = query.data;
-    if (!p) return;
-    setDiagnosisConfirmed(!!p.clinicalProfile?.diagnosisConfirmed);
-    setDiagnosisDate(p.clinicalProfile?.diagnosisDate ?? "");
-    setSupportLevel(p.clinicalProfile?.autismSupportLevel ?? "NOT_INFORMED");
-    setNotes(p.notes ?? "");
-
-    const codes = new Set<string>();
-    const customs: CustomTrait[] = [];
-    for (const t of p.clinicalTraits ?? []) {
-      if (t.catalogCode) {
-        codes.add(t.catalogCode);
-      } else if (t.customLabel && t.category) {
-        customs.push({
-          key: `custom:${t.category}:${t.customLabel.trim().toLowerCase()}`,
-          category: t.category,
-          label: t.customLabel.trim(),
-        });
-      }
-    }
-    setSelectedTraitCodes(codes);
-    setCustomTraits(customs);
-    setAllergies(
-      (p.allergies ?? []).map((a) => ({
-        allergyType: a.allergyType,
-        substance: a.substance,
-        reactionNotes: a.reactionNotes,
-        observedFrom: a.observedFrom,
-      })),
-    );
-  }, [query.data]);
-
   const catalogByCategory = useMemo(() => {
-    const map = new Map<ClinicalCatalogCategory, typeof catalogQuery.data>();
-    for (const item of catalogQuery.data ?? []) {
+    const map = new Map<ClinicalCatalogCategory, typeof catalog>();
+    for (const item of catalog) {
       const list = map.get(item.category) ?? [];
       list.push(item);
       map.set(item.category, list);
     }
     return map;
-  }, [catalogQuery.data]);
-
-  function toggleTraitCode(code: string) {
-    setSelectedTraitCodes((prev) => {
-      const next = new Set(prev);
-      if (next.has(code)) next.delete(code);
-      else next.add(code);
-      return next;
-    });
-  }
+  }, [catalog]);
 
   function addCustomTrait(category: ClinicalCatalogCategory) {
     const label = (customDraft[category] ?? "").trim();
@@ -176,15 +160,13 @@ export default function PatientClinicalPage() {
 
   const save = useMutation({
     mutationFn: async () => {
-      const p = query.data;
-      if (!p) throw new Error("Paciente não carregado");
       if (diagnosisConfirmed && !diagnosisDate) {
         throw new Error("Informe a data do diagnóstico quando ele estiver confirmado.");
       }
 
       const traits: ClinicalTraitBody[] = [
         ...[...selectedTraitCodes].map((code) => {
-          const item = (catalogQuery.data ?? []).find((c) => c.code === code);
+          const item = catalog.find((c) => c.code === code);
           return { catalogCode: code, category: item?.category };
         }),
         ...customTraits.map((t) => ({
@@ -194,13 +176,13 @@ export default function PatientClinicalPage() {
       ];
 
       return updatePatient(patientId, {
-        fullName: p.fullName,
-        birthDate: p.birthDate,
-        municipality: cleanPlaceholder(p.municipality) || "A definir",
-        sex: p.sex || "NOT_INFORMED",
-        emergencyContactName: cleanPlaceholder(p.emergencyContactName) || "A definir",
-        emergencyContactPhone: cleanPlaceholder(p.emergencyContactPhone) || "00000000000",
-        emergencyContactRelation: p.emergencyContactRelation || undefined,
+        fullName: patient.fullName,
+        birthDate: patient.birthDate,
+        municipality: cleanPlaceholder(patient.municipality) || "A definir",
+        sex: patient.sex || "NOT_INFORMED",
+        emergencyContactName: cleanPlaceholder(patient.emergencyContactName) || "A definir",
+        emergencyContactPhone: cleanPlaceholder(patient.emergencyContactPhone) || "00000000000",
+        emergencyContactRelation: patient.emergencyContactRelation || undefined,
         notes: notes.trim() || undefined,
         clinicalProfile: {
           diagnosisConfirmed,
@@ -222,19 +204,6 @@ export default function PatientClinicalPage() {
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     save.mutate();
-  }
-
-  if (query.isLoading) {
-    return <PageSkeleton variant="form" />;
-  }
-
-  if (query.error) {
-    return (
-      <QueryErrorState
-        message={friendlyError(query.error)}
-        onRetry={() => void query.refetch()}
-      />
-    );
   }
 
   return (
@@ -291,32 +260,32 @@ export default function PatientClinicalPage() {
               title={CLINICAL_CATEGORY_LABEL[category]}
               description={CLINICAL_CATEGORY_HINT[category]}
             >
-              {catalogQuery.isLoading ? (
-                <p className="text-sm text-muted">Carregando catálogo…</p>
+              {catalogLoading ? (
+                <Skeleton className="h-11 w-full rounded-full" />
+              ) : items.length === 0 ? (
+                <p className="text-sm text-muted">Nenhum item no catálogo nesta categoria.</p>
               ) : (
-                <div className="flex flex-wrap gap-2">
-                  {items.map((item) => {
-                    const on = selectedTraitCodes.has(item.code);
-                    return (
-                      <button
-                        key={item.code}
-                        type="button"
-                        onClick={() => toggleTraitCode(item.code)}
-                        className={`rounded-full border px-3.5 py-2 text-sm font-semibold transition duration-150 ${
-                          on
-                            ? "border-primary bg-primary text-on-primary shadow-[var(--shadow-soft)]"
-                            : "border-line bg-card text-text-strong hover:border-primary/40"
-                        }`}
-                        title={item.description ?? undefined}
-                      >
-                        {item.name}
-                      </button>
-                    );
-                  })}
-                  {items.length === 0 ? (
-                    <p className="text-sm text-muted">Nenhum item no catálogo nesta categoria.</p>
-                  ) : null}
-                </div>
+                <SoftMultiSelect
+                  aria-label={CLINICAL_CATEGORY_LABEL[category]}
+                  placeholder={`Selecionar ${CLINICAL_CATEGORY_LABEL[category].toLowerCase()}`}
+                  searchPlaceholder="Buscar no catálogo…"
+                  values={items
+                    .filter((item) => selectedTraitCodes.has(item.code))
+                    .map((item) => item.code)}
+                  onChange={(next) => {
+                    setSelectedTraitCodes((prev) => {
+                      const updated = new Set(prev);
+                      for (const item of items) updated.delete(item.code);
+                      for (const code of next) updated.add(code);
+                      return updated;
+                    });
+                  }}
+                  options={items.map((item) => ({
+                    value: item.code,
+                    label: item.name,
+                    description: item.description ?? undefined,
+                  }))}
+                />
               )}
 
               {customs.length > 0 ? (
@@ -458,5 +427,52 @@ export default function PatientClinicalPage() {
         </div>
       </form>
     </div>
+  );
+}
+
+export default function PatientClinicalPage() {
+  const params = useParams<{ id: string }>();
+  const patientId = params.id;
+  const session = useAuthStore((s) => s.session);
+
+  const query = useQuery({
+    queryKey: ["patient", patientId],
+    queryFn: () => getPatient(patientId),
+    enabled: !!session && !!patientId,
+  });
+
+  const catalogQuery = useQuery({
+    queryKey: ["clinical-catalog"],
+    queryFn: () => listClinicalCatalog(),
+    enabled: !!session,
+    staleTime: 60_000,
+  });
+
+  if (query.isLoading) {
+    return <PageSkeleton variant="form" />;
+  }
+
+  if (query.error) {
+    return (
+      <QueryErrorState
+        message={friendlyError(query.error)}
+        onRetry={() => void query.refetch()}
+      />
+    );
+  }
+
+  const patient = query.data;
+  if (!patient) {
+    return <PageSkeleton variant="form" />;
+  }
+
+  return (
+    <PatientClinicalForm
+      key={`${patientId}-${query.dataUpdatedAt}`}
+      patient={patient}
+      patientId={patientId}
+      catalog={catalogQuery.data ?? []}
+      catalogLoading={catalogQuery.isLoading}
+    />
   );
 }

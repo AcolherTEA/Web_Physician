@@ -102,7 +102,7 @@ export function dayStats(items: Consultation[], now = new Date()): DayStats {
 export function countByDay(items: Consultation[]): Map<string, number> {
   const map = new Map<string, number>();
   for (const c of items) {
-    if (!c.scheduledAt || c.status === "CANCELLED") continue;
+    if (!c.scheduledAt || !occupiesSchedule(c)) continue;
     const key = toDateKey(new Date(c.scheduledAt));
     map.set(key, (map.get(key) ?? 0) + 1);
   }
@@ -121,11 +121,15 @@ export function densityColor(count: number, max: number) {
 
 export type BusyBlock = { start: Date; end: Date; consultation: Consultation };
 
+function occupiesSchedule(c: Consultation) {
+  return c.status === "SCHEDULED" || c.status === "IN_PROGRESS";
+}
+
 export function busyBlocksForDay(items: Consultation[], day: Date): BusyBlock[] {
   const from = startOfLocalDay(day).getTime();
   const to = endOfLocalDay(day).getTime();
   return items
-    .filter((c) => c.status !== "CANCELLED" && c.scheduledAt)
+    .filter((c) => occupiesSchedule(c) && c.scheduledAt)
     .map((c) => {
       const start = plannedStart(c)!;
       const end = plannedEnd(c)!;
@@ -137,6 +141,20 @@ export function busyBlocksForDay(items: Consultation[], day: Date): BusyBlock[] 
 
 export function overlaps(aStart: Date, aEnd: Date, bStart: Date, bEnd: Date) {
   return aStart.getTime() < bEnd.getTime() && aEnd.getTime() > bStart.getTime();
+}
+
+/** True when [start, end) overlaps any active busy block (optional exclude). */
+export function conflictsWithBusy(
+  busy: BusyBlock[],
+  start: Date,
+  end: Date,
+  excludeConsultationId?: string,
+) {
+  return busy.some(
+    (b) =>
+      b.consultation.id !== excludeConsultationId &&
+      overlaps(start, end, b.start, b.end),
+  );
 }
 
 export type FreeInterval = { start: Date; end: Date };
@@ -369,6 +387,22 @@ export function minutesFromMidnight(d: Date) {
 export function toLocalInputValue(d: Date) {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Parse `YYYY-MM-DDTHH:mm` as local wall time (avoids UTC ambiguity of `Date` parse). */
+export function parseLocalInputValue(value: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value.trim());
+  if (!m) return null;
+  const d = new Date(
+    Number(m[1]),
+    Number(m[2]) - 1,
+    Number(m[3]),
+    Number(m[4]),
+    Number(m[5]),
+    0,
+    0,
+  );
+  return Number.isNaN(d.getTime()) ? null : d;
 }
 
 export function monthGrid(viewMonth: Date) {

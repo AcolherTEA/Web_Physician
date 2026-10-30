@@ -29,10 +29,14 @@ export function DatePickerButton({
   const selectedKey = toDateKey(value);
   const todayKey = toDateKey(new Date());
 
-  useEffect(() => {
-    if (!open) return;
-    setViewMonth(startOfLocalDay(new Date(value.getFullYear(), value.getMonth(), 1)));
-  }, [open, value]);
+  function toggleOpen() {
+    setOpen((wasOpen) => {
+      if (!wasOpen) {
+        setViewMonth(startOfLocalDay(new Date(value.getFullYear(), value.getMonth(), 1)));
+      }
+      return !wasOpen;
+    });
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -63,7 +67,7 @@ export function DatePickerButton({
         className="inline-flex items-center gap-2 rounded-full border border-line bg-card px-4 py-2.5 text-sm font-semibold text-text-strong shadow-[var(--shadow-soft)] transition duration-200 hover:bg-soft"
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggleOpen}
       >
         <CalendarDays size={16} className="text-muted" aria-hidden />
         {label}

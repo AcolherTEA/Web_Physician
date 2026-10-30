@@ -3,6 +3,8 @@
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 
+import { PageSkeleton } from "@/components/skeleton";
+
 function RecordRedirect() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
@@ -19,7 +21,7 @@ function RecordRedirect() {
 
 export default function RecordHubPage() {
   return (
-    <Suspense fallback={<p className="text-sm text-muted">Carregando…</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <RecordRedirect />
     </Suspense>
   );

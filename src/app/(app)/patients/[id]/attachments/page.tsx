@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 
+import { Skeleton } from "@/components/skeleton";
 import { Button, EmptyState, ErrorText, PageHeader } from "@/components/ui";
 import { downloadAttachment, listAttachments } from "@/lib/api/clinical";
 import { authErrorMessage } from "@/lib/api/client";
@@ -24,7 +25,9 @@ export default function AttachmentsPage() {
       <PageHeader title="Anexos" subtitle="Arquivos enviados pelo cuidador (leitura)." />
       <ErrorText>{query.error ? authErrorMessage(query.error) : null}</ErrorText>
       {query.isLoading ? (
-        <p className="text-sm text-muted">Carregando…</p>
+        <div role="status" aria-label="Carregando anexos">
+          <Skeleton className="h-48 w-full rounded-2xl" />
+        </div>
       ) : !(query.data?.length) ? (
         <EmptyState>Nenhum anexo.</EmptyState>
       ) : (

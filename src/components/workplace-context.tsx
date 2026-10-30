@@ -2,12 +2,36 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Building2, MapPin } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, type CSSProperties } from "react";
 
 import { SoftSelect } from "@/components/ui";
 import { getMyWorkplace } from "@/lib/api/workplace";
 import { useAuthStore } from "@/stores/auth-store";
 import { useWorkplaceStore } from "@/stores/workplace-store";
+
+/** Thin residual chrome when fully collapsed (keeps panel border-radius readable). */
+export const WP_TOP_THIN_PX = 14;
+/** Collapsible portion of the top workplace strip (labels + SoftSelects). */
+export const WP_TOP_FULL_PX = 78;
+
+function clamp01(t: number) {
+  return Math.min(1, Math.max(0, t));
+}
+
+/** Top SoftSelect fade — matches prototype `--a`. */
+export function workplaceTopFade(collapseProgress: number) {
+  return Math.max(0, 1 - collapseProgress * 9);
+}
+
+/** Sidebar SoftSelect fade — matches prototype `--b`. */
+export function workplaceSideFade(collapseProgress: number) {
+  return Math.max(0, (collapseProgress - 0.88) * 8.3);
+}
+
+/** Height collapse factor — matches prototype `--c`. */
+export function workplaceHeightCollapse(collapseProgress: number) {
+  return clamp01((collapseProgress - 0.3) / 0.7);
+}
 
 function useWorkplaceData() {
   const session = useAuthStore((s) => s.session);
@@ -69,8 +93,11 @@ function useWorkplaceData() {
   };
 }
 
-/** Dark top strip — same tone as the sidebar, flush with the top of the main column. */
-export function WorkplaceTopBar({ visible }: { visible: boolean }) {
+/**
+ * Dark top strip — collapses with scroll progress into a thin residual chrome.
+ * SoftSelects stay mounted (for goo anchors); opacity/height driven by progress.
+ */
+export function WorkplaceTopBar({ collapseProgress }: { collapseProgress: number }) {
   const {
     session,
     workplace,
@@ -83,24 +110,45 @@ export function WorkplaceTopBar({ visible }: { visible: boolean }) {
 
   if (!session) return null;
 
-  if (!visible) return null;
+  const c = workplaceHeightCollapse(collapseProgress);
+  const a = workplaceTopFade(collapseProgress);
+  const interactive = a > 0.05;
+  const heightStyle: CSSProperties = {
+    height: `calc(${WP_TOP_THIN_PX}px + ${WP_TOP_FULL_PX}px * (1 - var(--wp-height-c, ${c})))`,
+  };
+  const fadeStyle: CSSProperties = {
+    opacity: `var(--wp-top-fade, ${a})`,
+    pointerEvents: interactive ? "auto" : "none",
+  };
 
   if (workplace.isLoading) {
     return (
-      <div className="shrink-0 bg-sidebar text-white">
-        <p className="px-4 py-3 text-sm text-sidebar-muted sm:px-6">
+      <div
+        className="shrink-0 overflow-hidden bg-sidebar text-white"
+        style={heightStyle}
+        aria-hidden={!interactive}
+      >
+        <p className="px-4 py-3 text-sm text-sidebar-muted sm:px-6" style={fadeStyle}>
           Carregando local de atendimento…
         </p>
       </div>
     );
   }
 
-  if (workplace.error) return null;
+  if (workplace.error) {
+    return (
+      <div
+        className="shrink-0 bg-sidebar"
+        style={{ height: WP_TOP_THIN_PX }}
+        aria-hidden
+      />
+    );
+  }
 
   if (orgs.length === 0) {
     return (
-      <div className="shrink-0 bg-amber-soft">
-        <p className="px-4 py-3 text-sm text-text-strong sm:px-6">
+      <div className="shrink-0 overflow-hidden bg-amber-soft" style={heightStyle}>
+        <p className="px-4 py-3 text-sm text-text-strong sm:px-6" style={fadeStyle}>
           Nenhuma unidade vinculada à sua conta. Peça ao administrador para associar você a uma
           organização/unidade.
         </p>
@@ -119,48 +167,69 @@ export function WorkplaceTopBar({ visible }: { visible: boolean }) {
         }));
 
   return (
-    <div className="relative z-30 shrink-0 overflow-visible bg-sidebar text-white">
-      <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-end sm:gap-4 sm:px-6 sm:py-3.5">
+    <div
+      className="relative z-30 shrink-0 overflow-hidden bg-sidebar text-white"
+      style={heightStyle}
+      aria-hidden={!interactive}
+    >
+      <div
+        className="flex h-[78px] flex-col gap-3 px-4 pt-3 sm:flex-row sm:items-end sm:gap-4 sm:px-6"
+        style={fadeStyle}
+      >
         <label className="min-w-0 flex-1 space-y-1">
           <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-sidebar-muted">
             <Building2 size={12} aria-hidden />
             Organização
           </span>
-          <SoftSelect
-            tone="dark"
-            aria-label="Organização"
-            value={organizationId ?? ""}
-            options={orgOptions}
-            onChange={(orgId) => {
-              const next = orgId || null;
-              const firstSite =
-                orgs.find((o) => o.id === next)?.sites.find((s) => s.active)?.id ?? null;
-              setContext(next, firstSite);
-            }}
-          />
+          <div data-workplace-anchor="top-org" className="relative z-30">
+            <SoftSelect
+              tone="dark"
+              aria-label="Organização"
+              value={organizationId ?? ""}
+              options={orgOptions}
+              onChange={(orgId) => {
+                const next = orgId || null;
+                const firstSite =
+                  orgs.find((o) => o.id === next)?.sites.find((s) => s.active)?.id ?? null;
+                setContext(next, firstSite);
+              }}
+            />
+          </div>
         </label>
         <label className="min-w-0 flex-1 space-y-1">
           <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-sidebar-muted">
             <MapPin size={12} aria-hidden />
             Unidade
           </span>
-          <SoftSelect
-            tone="dark"
-            aria-label="Unidade"
-            value={careSiteId ?? ""}
-            options={siteOptions}
-            disabled={sitesForOrg.length === 0}
-            placeholder="Sem unidades ativas"
-            onChange={(siteId) => setContext(organizationId, siteId || null)}
-          />
+          <div data-workplace-anchor="top-site" className="relative z-30">
+            <SoftSelect
+              tone="dark"
+              aria-label="Unidade"
+              value={careSiteId ?? ""}
+              options={siteOptions}
+              disabled={sitesForOrg.length === 0}
+              placeholder="Sem unidades ativas"
+              onChange={(siteId) => setContext(organizationId, siteId || null)}
+            />
+          </div>
         </label>
       </div>
     </div>
   );
 }
 
-/** Compact workplace editors for the sidebar (shown after the top bar collapses). */
-export function WorkplaceSidebarControls({ visible }: { visible: boolean }) {
+/**
+ * Compact workplace editors for the sidebar.
+ * Fades in near the end of collapse; stays mounted for goo anchors.
+ * `alwaysVisible` keeps full opacity (mobile drawer).
+ */
+export function WorkplaceSidebarControls({
+  collapseProgress,
+  alwaysVisible = false,
+}: {
+  collapseProgress: number;
+  alwaysVisible?: boolean;
+}) {
   const {
     session,
     workplace,
@@ -177,7 +246,8 @@ export function WorkplaceSidebarControls({ visible }: { visible: boolean }) {
     return null;
   }
 
-  if (!visible) return null;
+  const b = alwaysVisible ? 1 : workplaceSideFade(collapseProgress);
+  const interactive = b > 0.05;
 
   const orgOptions = orgs.map((org) => ({ value: org.id, label: org.name }));
   const siteOptions =
@@ -190,12 +260,19 @@ export function WorkplaceSidebarControls({ visible }: { visible: boolean }) {
         }));
 
   return (
-    <div className="border-t border-white/10" aria-hidden={false}>
+    <div
+      className="border-t border-white/10"
+      style={{
+        opacity: alwaysVisible ? 1 : `var(--wp-side-fade, ${b})`,
+        pointerEvents: interactive ? "auto" : "none",
+      }}
+      aria-hidden={!interactive}
+    >
       <div className="space-y-2.5 px-3 py-3">
         <p className="px-1 text-[10px] font-semibold uppercase tracking-wide text-sidebar-muted">
           Local de atendimento
         </p>
-        <div title={selectedOrg?.name}>
+        <div data-workplace-anchor="side-org" className="relative z-30" title={selectedOrg?.name}>
           <span className="sr-only">Organização</span>
           <SoftSelect
             tone="dark"
@@ -211,7 +288,7 @@ export function WorkplaceSidebarControls({ visible }: { visible: boolean }) {
             }}
           />
         </div>
-        <div title={selectedSite?.name}>
+        <div data-workplace-anchor="side-site" className="relative z-30" title={selectedSite?.name}>
           <span className="sr-only">Unidade</span>
           <SoftSelect
             tone="dark"
@@ -231,5 +308,5 @@ export function WorkplaceSidebarControls({ visible }: { visible: boolean }) {
 
 /** Legacy alias — prefer WorkplaceTopBar in the shell. */
 export function WorkplaceContextBar() {
-  return <WorkplaceTopBar visible />;
+  return <WorkplaceTopBar collapseProgress={0} />;
 }

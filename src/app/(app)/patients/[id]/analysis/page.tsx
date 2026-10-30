@@ -20,7 +20,7 @@ import {
 import { ChartPanel } from "@/components/analytics/ChartPanel";
 import { DistributionPanorama } from "@/components/analytics/DistributionPanorama";
 import { SoftDateField } from "@/components/soft-date-field";
-import { PageSkeleton } from "@/components/skeleton";
+import { PageSkeleton, Skeleton, SkeletonCard } from "@/components/skeleton";
 import {
   Button,
   ChartBox,
@@ -34,6 +34,7 @@ import {
   chartFillStyle,
 } from "@/components/ui";
 import { friendlyError } from "@/lib/api/client";
+import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
 import {
   beforeAfterMean,
   fieldSeriesLabel,
@@ -122,7 +123,8 @@ function AnalysisPageContent() {
 
   const adminsQuery = useQuery({
     queryKey: ["administrations", patientId, from, to],
-    queryFn: () => listAdministrations(patientId, from, to),
+    queryFn: () =>
+      listAdministrations(patientId, from, to, { size: MAX_PAGE_SIZE }),
     enabled: !!session && !!patientId && tab === "overview",
   });
 
@@ -366,7 +368,7 @@ function AnalysisPageContent() {
   );
 
   const adminRows = useMemo(() => {
-    return (adminsQuery.data ?? [])
+    return pageContent(adminsQuery.data)
       .filter((a) => !a.medicationId || activeMedIds.includes(a.medicationId))
       .slice(0, 40);
   }, [adminsQuery.data, activeMedIds]);
@@ -580,7 +582,13 @@ function AnalysisPageContent() {
               {query.error ? friendlyError(query.error) : null}
             </ErrorText>
             {query.isLoading ? (
-              <p className="text-sm text-muted">Carregando séries…</p>
+              <div className="space-y-4" role="status" aria-label="Carregando séries">
+                <Skeleton className="h-8 w-48" />
+                <div className="grid gap-3 lg:grid-cols-2">
+                  <SkeletonCard className="min-h-56" />
+                  <SkeletonCard className="min-h-56" />
+                </div>
+              </div>
             ) : !data ? (
               <EmptyState>Sem dados de análise.</EmptyState>
             ) : tab === "panorama" ? (
@@ -1206,7 +1214,11 @@ function AnalysisPageContent() {
                       Ative o toggle para ver eventos de medicação.
                     </p>
                   ) : timelineQuery.isLoading ? (
-                    <p className="text-sm text-muted">Carregando…</p>
+                    <div className="space-y-3" role="status" aria-label="Carregando linha do tempo">
+                      {Array.from({ length: 4 }, (_, i) => (
+                        <Skeleton key={i} className="h-14 w-full rounded-2xl" />
+                      ))}
+                    </div>
                   ) : timelineEvents.length === 0 ? (
                     <EmptyState>
                       Sem eventos de medicação no período.

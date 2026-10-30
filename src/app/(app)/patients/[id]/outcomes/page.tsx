@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
+import { SkeletonCard } from "@/components/skeleton";
 import { EmptyState, ErrorText, PageHeader } from "@/components/ui";
 import { getInsights, listOutcomeCatalog } from "@/lib/api/clinical";
 import { authErrorMessage } from "@/lib/api/client";
@@ -38,7 +39,15 @@ export default function OutcomesIndexPage() {
       />
       <ErrorText>{insights.error ? authErrorMessage(insights.error) : null}</ErrorText>
       {insights.isLoading ? (
-        <p className="text-sm text-muted">Carregando…</p>
+        <div
+          className="grid gap-3 sm:grid-cols-2"
+          role="status"
+          aria-label="Carregando desfechos"
+        >
+          {Array.from({ length: 4 }, (_, i) => (
+            <SkeletonCard key={i} />
+          ))}
+        </div>
       ) : codes.size === 0 ? (
         <EmptyState>Nenhum desfecho com registros ainda.</EmptyState>
       ) : (
