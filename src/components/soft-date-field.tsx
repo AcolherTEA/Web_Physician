@@ -48,11 +48,15 @@ export function SoftDateField({
   const selectedKey = value && parseIso(value) ? value : "";
   const todayKey = toDateKey(new Date());
 
-  useEffect(() => {
-    if (!open) return;
-    const base = parseIso(value) ?? new Date();
-    setViewMonth(startOfLocalDay(new Date(base.getFullYear(), base.getMonth(), 1)));
-  }, [open, value]);
+  function toggleOpen() {
+    setOpen((wasOpen) => {
+      if (!wasOpen) {
+        const base = parseIso(value) ?? new Date();
+        setViewMonth(startOfLocalDay(new Date(base.getFullYear(), base.getMonth(), 1)));
+      }
+      return !wasOpen;
+    });
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -88,7 +92,7 @@ export function SoftDateField({
           aria-label={ariaLabel ?? label}
           aria-haspopup="dialog"
           aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
+          onClick={toggleOpen}
           className="flex w-full items-center gap-2 rounded-2xl border border-input-border bg-input-bg px-4 py-2.5 text-left text-sm text-text outline-none transition duration-200 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
         >
           <CalendarDays size={16} className="shrink-0 text-muted" aria-hidden />

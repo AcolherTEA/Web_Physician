@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
+import { Skeleton } from "@/components/skeleton";
 import {
   Avatar,
   Button,
@@ -117,7 +118,11 @@ export default function CaregiversPage() {
           Digite pelo menos 2 letras no nome ou e-mail, ou 3 dígitos do CPF.
         </EmptyState>
       ) : query.isLoading || query.isFetching ? (
-        <p className="text-sm text-muted">Buscando…</p>
+        <div className="space-y-3" role="status" aria-label="Buscando cuidadores">
+          {Array.from({ length: 4 }, (_, i) => (
+            <Skeleton key={i} className="h-[4.25rem] w-full rounded-[1.25rem]" />
+          ))}
+        </div>
       ) : query.error ? (
         <ErrorText>{authErrorMessage(query.error)}</ErrorText>
       ) : !(query.data?.length) ? (

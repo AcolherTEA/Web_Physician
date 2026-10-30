@@ -6,6 +6,8 @@ import { useParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 
 import { DiaryCycleDetailModal } from "@/components/diary-cycle-detail-modal";
+import { SoftDateField } from "@/components/soft-date-field";
+import { PageSkeleton, Skeleton } from "@/components/skeleton";
 import {
   Badge,
   ChipSelect,
@@ -24,10 +26,22 @@ import {
   type DiaryHistoryItem,
 } from "@/lib/api/clinical";
 import { authErrorMessage } from "@/lib/api/client";
+import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
 import { useAuthStore } from "@/stores/auth-store";
 
 type Tab = "diary" | "meds";
 type MedFilter = "ALL" | "PRESCRIBED" | "ADHOC";
+type Period = "7" | "30" | "90" | "custom";
+
+function daysAgoIso(days: number) {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
+function todayIso() {
+  return new Date().toISOString().slice(0, 10);
+}
 
 function medicationKey(a: Pick<Administration, "medicationId" | "medicationName">) {
   if (a.medicationId) return `id:${a.medicationId}`;
@@ -106,15 +120,23 @@ function PatientHistoryInner() {
   const patientId = params.id;
   const session = useAuthStore((s) => s.session);
   const [tab, setTab] = useState<Tab>("diary");
+  const [period, setPeriod] = useState<Period>("30");
+  const [customFrom, setCustomFrom] = useState(() => daysAgoIso(30));
+  const [customTo, setCustomTo] = useState(() => todayIso());
   const [outcomeFilter, setOutcomeFilter] = useState<string[]>([]);
   const [medFilter, setMedFilter] = useState<MedFilter>("ALL");
   const [medicationFilter, setMedicationFilter] = useState<string[]>([]);
   const [selectedCycle, setSelectedCycle] = useState<DiaryHistoryItem | null>(null);
 
+  const from = period === "custom" ? customFrom : daysAgoIso(Number(period));
+  const to = period === "custom" ? customTo : todayIso();
+  const serverOutcomeCode = outcomeFilter.length === 1 ? outcomeFilter[0] : undefined;
+
   const diaryQuery = useQuery({
-    queryKey: ["patient-history", patientId],
-    queryFn: () => listDiaryHistory(patientId),
-    enabled: !!session && !!patientId,
+    queryKey: ["patient-history", patientId, from, to, serverOutcomeCode],
+    queryFn: () =>
+      listDiaryHistory(patientId, serverOutcomeCode, from, to, { size: MAX_PAGE_SIZE }),
+    enabled: !!session && !!patientId && !!from && !!to,
   });
 
   const catalogQuery = useQuery({
@@ -124,9 +146,9 @@ function PatientHistoryInner() {
   });
 
   const adminsQuery = useQuery({
-    queryKey: ["administrations", patientId, "history"],
-    queryFn: () => listAdministrations(patientId),
-    enabled: !!session && !!patientId,
+    queryKey: ["administrations", patientId, "history", from, to],
+    queryFn: () => listAdministrations(patientId, from, to, { size: MAX_PAGE_SIZE }),
+    enabled: !!session && !!patientId && !!from && !!to,
   });
 
   const medicationsQuery = useQuery({
@@ -135,7 +157,7 @@ function PatientHistoryInner() {
     enabled: !!session && !!patientId && tab === "meds",
   });
 
-  const diaryItems = diaryQuery.data?.items ?? [];
+  const diaryItems = pageContent(diaryQuery.data);
 
   const outcomeOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -158,7 +180,7 @@ function PatientHistoryInner() {
     return diaryItems.filter((i) => set.has(i.outcomeCode));
   }, [diaryItems, outcomeFilter]);
 
-  const administrations = adminsQuery.data ?? [];
+  const administrations = pageContent(adminsQuery.data);
 
   const medicationOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -205,6 +227,37 @@ function PatientHistoryInner() {
     return { prescribed, adhoc, all: base.length };
   }, [administrations, medicationFilter]);
 
+  const periodBar = (
+    <div className="mb-5 flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+      <SegmentedControl
+        className="w-full sm:w-auto"
+        variant="emphasis"
+        value={period}
+        onChange={setPeriod}
+        options={[
+          { value: "7", label: "7d" },
+          { value: "30", label: "30d" },
+          { value: "90", label: "90d" },
+          { value: "custom", label: "Personalizado" },
+        ]}
+      />
+      {period === "custom" ? (
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+          <div className="min-w-0 sm:w-44">
+            <SoftDateField label="De" value={customFrom} onChange={setCustomFrom} />
+          </div>
+          <div className="min-w-0 sm:w-44">
+            <SoftDateField label="Até" value={customTo} onChange={setCustomTo} />
+          </div>
+        </div>
+      ) : (
+        <p className="text-sm text-muted">
+          {from} → {to}
+        </p>
+      )}
+    </div>
+  );
+
   return (
     <div>
       <PageHeader
@@ -224,10 +277,12 @@ function PatientHistoryInner() {
         ]}
       />
 
+      {periodBar}
+
       {tab === "diary" ? (
         <SectionCard
           title="Histórico do diário"
-          description="Filtre por um ou mais desfechos."
+          description="Filtre por período e por um ou mais desfechos."
           actions={
             outcomeOptions.length ? (
               <ChipSelect
@@ -253,12 +308,16 @@ function PatientHistoryInner() {
             </p>
           ) : null}
           {diaryQuery.isLoading ? (
-            <p className="text-sm text-muted">Carregando histórico…</p>
+            <div className="space-y-3" role="status" aria-label="Carregando histórico">
+              {Array.from({ length: 4 }, (_, i) => (
+                <Skeleton key={i} className="h-24 w-full rounded-2xl" />
+              ))}
+            </div>
           ) : !filteredDiary.length ? (
             <EmptyState>
               {diaryItems.length
                 ? "Nenhum registro nos desfechos selecionados."
-                : "Nenhum registro de diário ainda."}
+                : "Nenhum registro de diário neste período."}
             </EmptyState>
           ) : (
             <ol className="space-y-3">
@@ -298,7 +357,7 @@ function PatientHistoryInner() {
       ) : (
         <SectionCard
           title="Administrações"
-          description="Filtre por tipo e por uma ou mais medicações prescritas ou registradas."
+          description="Filtre por período, tipo e por uma ou mais medicações prescritas ou registradas."
           actions={
             <div className="flex flex-col items-stretch gap-2 sm:items-end">
               <SegmentedControl
@@ -335,12 +394,16 @@ function PatientHistoryInner() {
             </p>
           ) : null}
           {adminsQuery.isLoading ? (
-            <p className="text-sm text-muted">Carregando administrações…</p>
+            <div className="space-y-3" role="status" aria-label="Carregando administrações">
+              {Array.from({ length: 4 }, (_, i) => (
+                <Skeleton key={i} className="h-20 w-full rounded-2xl" />
+              ))}
+            </div>
           ) : !filteredAdmins.length ? (
             <EmptyState>
               {administrations.length
                 ? "Nenhuma administração neste filtro."
-                : "Nenhuma administração registrada ainda."}
+                : "Nenhuma administração neste período."}
             </EmptyState>
           ) : (
             <ol className="space-y-3">
@@ -393,7 +456,7 @@ function AdminRow({ admin: a }: { admin: Administration }) {
 
 export default function PatientHistoryPage() {
   return (
-    <Suspense fallback={<p className="text-sm text-muted">Carregando…</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <PatientHistoryInner />
     </Suspense>
   );

@@ -6,6 +6,7 @@ import { useParams, usePathname } from "next/navigation";
 import { Suspense } from "react";
 
 import { PatientNav } from "@/components/patient-nav";
+import { PageSkeleton, Skeleton } from "@/components/skeleton";
 import { Avatar, HistoryBackButton, StatusBadge } from "@/components/ui";
 import { getPatient } from "@/lib/api/patients";
 import { useEmbedMode } from "@/lib/embed";
@@ -99,7 +100,22 @@ function PatientLayoutInner({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       ) : (
-        <p className="text-sm text-muted">Carregando ficha…</p>
+        <div
+          className="min-w-0 rounded-[1.25rem] border border-line/70 bg-card px-4 py-4 shadow-[var(--shadow-soft)] sm:px-6 sm:py-5"
+          role="status"
+          aria-label="Carregando ficha"
+        >
+          <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+            <div className="flex min-w-0 items-start gap-3.5">
+              <Skeleton className="h-12 w-12 shrink-0 rounded-full" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <Skeleton className="h-7 w-56 max-w-full sm:h-8" />
+                <Skeleton className="h-4 w-32 rounded-full" />
+              </div>
+            </div>
+            {!embed ? <Skeleton className="h-10 w-full rounded-full sm:w-52" /> : null}
+          </div>
+        </div>
       )}
 
       {!isConsultations ? <PatientNav patientId={patientId} embed={embed} /> : null}
@@ -113,7 +129,7 @@ function PatientLayoutInner({ children }: { children: React.ReactNode }) {
 
 export default function PatientLayout({ children }: { children: React.ReactNode }) {
   return (
-    <Suspense fallback={<p className="text-sm text-muted">Carregando ficha…</p>}>
+    <Suspense fallback={<PageSkeleton variant="ficha" />}>
       <PatientLayoutInner>{children}</PatientLayoutInner>
     </Suspense>
   );

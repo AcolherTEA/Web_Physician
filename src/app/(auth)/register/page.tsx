@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, Suspense, useEffect, useState } from "react";
+import { FormEvent, Suspense, useState } from "react";
 
 import { registerPhysician } from "@/lib/api/auth";
 import { authErrorMessage } from "@/lib/api/client";
@@ -16,25 +16,18 @@ function RegisterForm() {
   const searchParams = useSearchParams();
   const setSession = useAuthStore((s) => s.setSessionFromResponse);
   const inviteToken = searchParams.get("registrationInviteToken")?.trim() || "";
-  const [form, setForm] = useState({
+  const [form, setForm] = useState(() => ({
     fullName: "",
     cpf: "",
-    email: "",
+    email: searchParams.get("email")?.trim().toLowerCase() ?? "",
     password: "",
     phone: "",
     crm: "",
     crmState: "CE",
     specialty: "",
-  });
+  }));
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-
-  useEffect(() => {
-    const email = searchParams.get("email");
-    if (email) {
-      setForm((prev) => ({ ...prev, email: email.trim().toLowerCase() }));
-    }
-  }, [searchParams]);
 
   function set<K extends keyof typeof form>(key: K, value: string) {
     setForm((prev) => ({ ...prev, [key]: value }));

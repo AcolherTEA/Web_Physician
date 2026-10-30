@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { forgotPassword, resetPassword, verifyResetCode } from "@/lib/api/auth";
-import { authErrorMessage } from "@/lib/api/client";
+import { ApiError, authErrorMessage } from "@/lib/api/client";
 import { Button, ErrorText, Field } from "@/components/ui";
 
 type Step = "email" | "code" | "password" | "success";
+
+const RESEND_COOLDOWN_SECONDS = 60;
 
 function maskEmail(email: string): string {
   const [user, domain] = email.split("@");
@@ -24,7 +26,16 @@ export default function ForgotPasswordPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const inputsRef = useRef<Array<HTMLInputElement | null>>([]);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setTimeout(() => {
+      setResendCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendCooldown]);
 
   const code = useMemo(() => digits.join(""), [digits]);
   const maskedEmail = useMemo(() => (email ? maskEmail(email.trim().toLowerCase()) : ""), [email]);
@@ -58,6 +69,20 @@ export default function ForgotPasswordPage() {
     inputsRef.current[Math.min(chars.length, 5)]?.focus();
   }
 
+  function startResendCooldown() {
+    setResendCooldown(RESEND_COOLDOWN_SECONDS);
+  }
+
+  function applyAuthError(err: unknown) {
+    if (
+      err instanceof ApiError &&
+      (err.status === 429 || err.data.code === "RATE_LIMITED")
+    ) {
+      startResendCooldown();
+    }
+    setError(authErrorMessage(err));
+  }
+
   async function onRequestCode(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -65,9 +90,10 @@ export default function ForgotPasswordPage() {
     try {
       await forgotPassword(email);
       setDigits(["", "", "", "", "", ""]);
+      startResendCooldown();
       setStep("code");
     } catch (err) {
-      setError(authErrorMessage(err));
+      applyAuthError(err);
     } finally {
       setPending(false);
     }
@@ -85,7 +111,7 @@ export default function ForgotPasswordPage() {
       await verifyResetCode(email, code);
       setStep("password");
     } catch (err) {
-      setError(authErrorMessage(err));
+      applyAuthError(err);
     } finally {
       setPending(false);
     }
@@ -107,25 +133,31 @@ export default function ForgotPasswordPage() {
       await resetPassword(email, code, newPassword);
       setStep("success");
     } catch (err) {
-      setError(authErrorMessage(err));
+      applyAuthError(err);
     } finally {
       setPending(false);
     }
   }
 
   async function onResend() {
+    if (resendCooldown > 0 || pending) return;
     setError(null);
     setPending(true);
     try {
       await forgotPassword(email);
       setDigits(["", "", "", "", "", ""]);
+      startResendCooldown();
       inputsRef.current[0]?.focus();
     } catch (err) {
-      setError(authErrorMessage(err));
+      applyAuthError(err);
     } finally {
       setPending(false);
     }
   }
+
+  const resendDisabled = pending || resendCooldown > 0;
+  const resendLabel =
+    resendCooldown > 0 ? `Reenviar código (${resendCooldown}s)` : "Reenviar código";
 
   return (
     <div className="rounded-[1.5rem] border border-line/80 bg-card p-6 shadow-[var(--shadow-card)] sm:p-8">
@@ -190,11 +222,11 @@ export default function ForgotPasswordPage() {
           </Button>
           <button
             type="button"
-            className="w-full text-sm font-semibold text-primary hover:underline disabled:opacity-55"
-            disabled={pending}
+            className="w-full text-sm font-semibold text-primary hover:underline disabled:opacity-55 disabled:no-underline"
+            disabled={resendDisabled}
             onClick={() => void onResend()}
           >
-            Reenviar código
+            {resendLabel}
           </button>
         </form>
       ) : null}

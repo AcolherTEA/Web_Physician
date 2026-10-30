@@ -21,6 +21,7 @@ import {
   atMinutesOnDay,
   busyBlocksForDay,
   combineDayAndTime,
+  conflictsWithBusy,
   countByDay,
   densityColor,
   durationMinutes,
@@ -32,6 +33,7 @@ import {
   minutesFromMidnight,
   monthGrid,
   parseDateKey,
+  parseLocalInputValue,
   placeDurationAt,
   roundToMinutes,
   startOfLocalDay,
@@ -82,19 +84,66 @@ function busyTone(seed: string) {
   return BUSY_PALETTE[h % BUSY_PALETTE.length];
 }
 
+function initialScheduleForm(mode: Mode) {
+  const workplaceDefault = useWorkplaceStore.getState().careSiteId ?? "";
+  if (mode.kind === "reschedule" && mode.consultation.scheduledAt) {
+    const base = new Date(mode.consultation.scheduledAt);
+    const end = mode.consultation.scheduledEndAt
+      ? new Date(mode.consultation.scheduledEndAt)
+      : new Date(base.getTime() + SUGGESTED_DURATION_MINUTES * 60_000);
+    return {
+      viewMonth: startOfLocalDay(new Date(base.getFullYear(), base.getMonth(), 1)),
+      selectedKey: toDateKey(base),
+      startLocal: toLocalInputValue(base),
+      endLocal: toLocalInputValue(end),
+      durationMin: Math.max(5, durationMinutes(base, end)),
+      title: (mode.consultation.title ?? "").trim(),
+      selectedCareSiteId: mode.consultation.careSiteId || workplaceDefault || "",
+    };
+  }
+  const today = startOfLocalDay(new Date());
+  return {
+    viewMonth: startOfLocalDay(new Date(today.getFullYear(), today.getMonth(), 1)),
+    selectedKey: toDateKey(today),
+    startLocal: "",
+    endLocal: "",
+    durationMin: SUGGESTED_DURATION_MINUTES,
+    title: mode.kind === "create" ? (mode.title ?? "") : "",
+    selectedCareSiteId: workplaceDefault || "",
+  };
+}
+
 export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props) {
+  if (!open || !mode) return null;
+  const sessionKey =
+    mode.kind === "create"
+      ? `create-${mode.patientId}`
+      : `reschedule-${mode.consultation.id}`;
+  return (
+    <ScheduleConsultationModalSession
+      key={sessionKey}
+      mode={mode}
+      onClose={onClose}
+      onDone={onDone}
+    />
+  );
+}
+
+function ScheduleConsultationModalSession({ mode, onClose, onDone }: Omit<Props, "open"> & { mode: Mode }) {
   const queryClient = useQueryClient();
   const session = useAuthStore((s) => s.session);
   const organizationId = useWorkplaceStore((s) => s.organizationId);
   const defaultCareSiteId = useWorkplaceStore((s) => s.careSiteId);
-  const [viewMonth, setViewMonth] = useState(() => startOfLocalDay(new Date()));
-  const [selectedKey, setSelectedKey] = useState(() => toDateKey(new Date()));
+  const initial = initialScheduleForm(mode);
+  const [viewMonth, setViewMonth] = useState(initial.viewMonth);
+  const [selectedKey, setSelectedKey] = useState(initial.selectedKey);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
-  const [startLocal, setStartLocal] = useState("");
-  const [endLocal, setEndLocal] = useState("");
-  const [durationMin, setDurationMin] = useState(SUGGESTED_DURATION_MINUTES);
-  const [title, setTitle] = useState("");
-  const [selectedCareSiteId, setSelectedCareSiteId] = useState("");
+  const [startLocal, setStartLocal] = useState(initial.startLocal);
+  const [endLocal, setEndLocal] = useState(initial.endLocal);
+  const [durationMin, setDurationMin] = useState(initial.durationMin);
+  const [title, setTitle] = useState(initial.title);
+  const [selectedCareSiteId, setSelectedCareSiteId] = useState(initial.selectedCareSiteId);
+  const [unitTouched, setUnitTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [placeHint, setPlaceHint] = useState<string | null>(null);
 
@@ -109,17 +158,17 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
   const workplace = useQuery({
     queryKey: ["my-workplace"],
     queryFn: getMyWorkplace,
-    enabled: open && !!session,
+    enabled: !!session,
     staleTime: 60_000,
   });
 
   const patientIdForLabel =
-    mode?.kind === "create" || mode?.kind === "reschedule" ? mode.patientId : null;
+    mode.kind === "create" || mode.kind === "reschedule" ? mode.patientId : null;
 
   const patientQuery = useQuery({
     queryKey: ["patient", patientIdForLabel],
     queryFn: () => getPatient(patientIdForLabel!),
-    enabled: open && !!session && !!patientIdForLabel,
+    enabled: !!session && !!patientIdForLabel,
     staleTime: 60_000,
   });
 
@@ -140,6 +189,22 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
     });
   }, [workplace.data, organizationId, defaultCareSiteId]);
 
+  const resolvedCareSiteId = useMemo(() => {
+    if (!sitesForOrg.length) return selectedCareSiteId;
+    if (
+      !unitTouched &&
+      defaultCareSiteId &&
+      sitesForOrg.some((s) => s.id === defaultCareSiteId)
+    ) {
+      return defaultCareSiteId;
+    }
+    if (sitesForOrg.some((s) => s.id === selectedCareSiteId)) return selectedCareSiteId;
+    if (defaultCareSiteId && sitesForOrg.some((s) => s.id === defaultCareSiteId)) {
+      return defaultCareSiteId;
+    }
+    return sitesForOrg[0]?.id ?? "";
+  }, [sitesForOrg, selectedCareSiteId, defaultCareSiteId, unitTouched]);
+
   const orgName = useMemo(() => {
     const orgs = workplace.data?.organizations ?? [];
     return (
@@ -152,7 +217,7 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
   const agenda = useQuery({
     queryKey: ["my-consultations", range.from, range.to],
     queryFn: () => listMyConsultations(range.from, range.to),
-    enabled: open,
+    enabled: true,
   });
 
   const items = agenda.data ?? [];
@@ -168,14 +233,27 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
     () => busyBlocksForDay(items, selectedDay),
     [items, selectedDay],
   );
-  const excludeId = mode?.kind === "reschedule" ? mode.consultation.id : undefined;
+  const excludeId = mode.kind === "reschedule" ? mode.consultation.id : undefined;
   const free = useMemo(
     () => freeIntervalsForDay(selectedDay, busy, excludeId),
     [selectedDay, busy, excludeId],
   );
 
-  const draftStart = startLocal ? new Date(startLocal) : null;
-  const draftEnd = endLocal ? new Date(endLocal) : null;
+  const autoPlacement = useMemo(() => {
+    if (mode.kind !== "create" || startLocal || endLocal || agenda.isLoading || !agenda.data) {
+      return null;
+    }
+    const day = parseDateKey(selectedKey);
+    const gaps = freeIntervalsForDay(day, busyBlocksForDay(items, day), excludeId);
+    return earliestPlacement(gaps, durationMin);
+  }, [mode.kind, startLocal, endLocal, agenda.isLoading, agenda.data, selectedKey, items, durationMin, excludeId]);
+
+  const effectiveStartLocal =
+    startLocal || (autoPlacement ? toLocalInputValue(autoPlacement.start) : "");
+  const effectiveEndLocal = endLocal || (autoPlacement ? toLocalInputValue(autoPlacement.end) : "");
+
+  const draftStart = effectiveStartLocal ? parseLocalInputValue(effectiveStartLocal) : null;
+  const draftEnd = effectiveEndLocal ? parseLocalInputValue(effectiveEndLocal) : null;
   const draftValid =
     !!draftStart &&
     !!draftEnd &&
@@ -189,6 +267,14 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
     }
     return fitStatus(free, draftStart, draftEnd);
   }, [draftValid, draftStart, draftEnd, free]);
+
+  const overlapsBusy = useMemo(() => {
+    if (!draftValid || !draftStart || !draftEnd) return false;
+    return conflictsWithBusy(busy, draftStart, draftEnd, excludeId);
+  }, [draftValid, draftStart, draftEnd, busy, excludeId]);
+
+  /** Free of physician conflicts and fully inside a workday free gap. */
+  const scheduleOk = draftValid && !!fit?.fits && !overlapsBusy;
 
   const applyTimes = useCallback((start: Date, end: Date) => {
     setStartLocal(toLocalInputValue(start));
@@ -223,114 +309,21 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
     [items, excludeId, applyTimes],
   );
 
-  const modeKind = mode?.kind ?? null;
-  const modePatientId = mode?.kind === "create" || mode?.kind === "reschedule" ? mode.patientId : null;
-  const modeConsultationId = mode?.kind === "reschedule" ? mode.consultation.id : null;
-  const modeConsultationCareSiteId =
-    mode?.kind === "reschedule" ? mode.consultation.careSiteId ?? null : null;
-  const modeConsultationScheduledAt =
-    mode?.kind === "reschedule" ? mode.consultation.scheduledAt ?? null : null;
-  const modeConsultationScheduledEndAt =
-    mode?.kind === "reschedule" ? mode.consultation.scheduledEndAt ?? null : null;
-  const modeConsultationTitle =
-    mode?.kind === "reschedule"
-      ? mode.consultation.title ?? ""
-      : mode?.kind === "create"
-        ? mode.title ?? ""
-        : "";
-  const wasOpenRef = useRef(false);
-  const unitTouchedRef = useRef(false);
-
-  // Initialize form once when the modal opens (not on every parent re-render)
-  useEffect(() => {
-    if (!open || !modeKind) {
-      wasOpenRef.current = false;
-      unitTouchedRef.current = false;
-      return;
-    }
-    const justOpened = !wasOpenRef.current;
-    wasOpenRef.current = true;
-    if (!justOpened) return;
-
-    setError(null);
-    setPlaceHint(null);
-    unitTouchedRef.current = false;
-
-    // Always take the unit currently selected on the workplace bar
-    const workplaceDefault = useWorkplaceStore.getState().careSiteId;
-
-    if (modeKind === "reschedule" && modeConsultationScheduledAt) {
-      const base = new Date(modeConsultationScheduledAt);
-      const end = modeConsultationScheduledEndAt
-        ? new Date(modeConsultationScheduledEndAt)
-        : new Date(base.getTime() + SUGGESTED_DURATION_MINUTES * 60_000);
-      setViewMonth(startOfLocalDay(new Date(base.getFullYear(), base.getMonth(), 1)));
-      setSelectedKey(toDateKey(base));
-      setStartLocal(toLocalInputValue(base));
-      setEndLocal(toLocalInputValue(end));
-      setDurationMin(Math.max(5, durationMinutes(base, end)));
-      setTitle(modeConsultationTitle.trim());
-      setSelectedCareSiteId(modeConsultationCareSiteId || workplaceDefault || "");
-    } else {
-      const today = startOfLocalDay(new Date());
-      setViewMonth(startOfLocalDay(new Date(today.getFullYear(), today.getMonth(), 1)));
-      setTitle(modeConsultationTitle);
-      setDurationMin(SUGGESTED_DURATION_MINUTES);
-      setSelectedKey(toDateKey(today));
-      setStartLocal("");
-      setEndLocal("");
-      setSelectedCareSiteId(workplaceDefault || "");
-    }
-  }, [
-    open,
-    modeKind,
-    modePatientId,
-    modeConsultationId,
-    modeConsultationCareSiteId,
-    modeConsultationScheduledAt,
-    modeConsultationScheduledEndAt,
-    modeConsultationTitle,
-  ]);
-
-  // Sync from workplace bar until the user picks another unit in this modal
-  useEffect(() => {
-    if (!open || sitesForOrg.length === 0) return;
-    const defaultId = defaultCareSiteId;
-    const defaultValid = !!defaultId && sitesForOrg.some((s) => s.id === defaultId);
-    const selectedValid = sitesForOrg.some((s) => s.id === selectedCareSiteId);
-
-    if (!unitTouchedRef.current && defaultValid && selectedCareSiteId !== defaultId) {
-      setSelectedCareSiteId(defaultId!);
-      return;
-    }
-    if (!selectedValid) {
-      setSelectedCareSiteId(defaultValid ? defaultId! : sitesForOrg[0].id);
-      unitTouchedRef.current = false;
-    }
-  }, [open, sitesForOrg, defaultCareSiteId, selectedCareSiteId]);
-
-  // Auto-place on open for create once agenda is ready
-  useEffect(() => {
-    if (!open || !mode || mode.kind !== "create") return;
-    if (agenda.isLoading || !agenda.data) return;
-    if (startLocal && endLocal) return;
-    placeEarliest(parseDateKey(selectedKey), durationMin);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when agenda first ready
-  }, [open, mode, agenda.isLoading, agenda.data]);
-
   const save = useMutation({
     mutationFn: async () => {
-      if (!mode) throw new Error("Modo inválido");
-      if (!startLocal || !endLocal) throw new Error("Informe início e fim.");
-      const start = new Date(startLocal);
-      const end = new Date(endLocal);
-      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      if (!effectiveStartLocal || !effectiveEndLocal) throw new Error("Informe início e fim.");
+      const start = parseLocalInputValue(effectiveStartLocal);
+      const end = parseLocalInputValue(effectiveEndLocal);
+      if (!start || !end) {
         throw new Error("Horários inválidos.");
       }
       if (end.getTime() <= start.getTime()) {
         throw new Error("O término deve ser depois do início.");
       }
-      const siteId = selectedCareSiteId || defaultCareSiteId;
+      if (conflictsWithBusy(busy, start, end, excludeId) || !fitStatus(free, start, end).fits) {
+        throw new Error("Horário sobrepõe outra consulta. Escolha um intervalo livre.");
+      }
+      const siteId = resolvedCareSiteId || defaultCareSiteId;
       if (!siteId) {
         throw new Error("Selecione a unidade de atendimento desta consulta.");
       }
@@ -365,7 +358,6 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
   });
 
   useEffect(() => {
-    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !save.isPending) onClose();
     };
@@ -376,7 +368,7 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-  }, [open, save.isPending, onClose]);
+  }, [save.isPending, onClose]);
 
   function onDurationChange(raw: string) {
     const n = Number(raw);
@@ -446,18 +438,22 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
     }
   }
 
-  if (!open || !mode) return null;
-
   const cells = monthGrid(viewMonth);
   const monthLabel = viewMonth.toLocaleDateString("pt-BR", {
     month: "long",
     year: "numeric",
   });
-  const fits = fit?.fits === true;
+  const fits = scheduleOk;
   const dayTitle = selectedDay.toLocaleDateString("pt-BR", {
     weekday: "long",
     day: "numeric",
   });
+  const scheduleSummary =
+    draftValid && draftStart && draftEnd
+      ? `${formatTime(draftStart)} – ${formatTime(draftEnd)} · ${formatDuration(
+          durationMinutes(draftStart, draftEnd),
+        )} · ${scheduleOk ? "Horário livre" : "Conflito de horário"}`
+      : null;
 
   return (
     <div
@@ -660,7 +656,7 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
                   <span className="text-sm font-medium text-text-strong">Unidade</span>
                   <SoftSelect
                     aria-label="Unidade"
-                    value={selectedCareSiteId}
+                    value={resolvedCareSiteId}
                     disabled={sitesForOrg.length === 0 || workplace.isLoading}
                     placeholder="Nenhuma unidade nesta organização"
                     options={
@@ -673,7 +669,7 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
                           }))
                     }
                     onChange={(id) => {
-                      unitTouchedRef.current = true;
+                      setUnitTouched(true);
                       setSelectedCareSiteId(id);
                     }}
                   />
@@ -688,14 +684,25 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
                 ) : null}
               </div>
 
+              {scheduleSummary ? (
+                <p
+                  className={`rounded-2xl border px-4 py-2.5 text-sm font-medium ${
+                    scheduleOk
+                      ? "border-success/25 bg-success-soft/50 text-success"
+                      : "border-danger/25 bg-danger-soft/60 text-danger"
+                  }`}
+                >
+                  {scheduleSummary}
+                </p>
+              ) : null}
               {placeHint ? <p className="text-xs text-muted">{placeHint}</p> : null}
-              {draftValid && fit && !fits ? (
-                <p className="rounded-2xl border border-danger/25 bg-danger-soft/60 px-4 py-2.5 text-sm text-danger">
-                  Horário sobrepõe outra consulta
-                  {fit.shortfallMinutes > 0
-                    ? ` · faltam ${formatDuration(fit.shortfallMinutes)}`
-                    : ""}
-                  .
+              {draftValid && !scheduleOk ? (
+                <p className="text-sm text-danger">
+                  {overlapsBusy
+                    ? "Este intervalo sobrepõe outra consulta. Ajuste o horário para confirmar."
+                    : fit && fit.shortfallMinutes > 0
+                      ? `Não cabe no intervalo livre (faltam ${formatDuration(fit.shortfallMinutes)}).`
+                      : "Escolha um horário dentro de um intervalo livre da agenda."}
                 </p>
               ) : null}
             </div>
@@ -743,7 +750,14 @@ export function ScheduleConsultationModal({ open, mode, onClose, onDone }: Props
           <Button
             type="button"
             onClick={() => save.mutate()}
-            disabled={save.isPending || !startLocal || !endLocal}
+            disabled={save.isPending || !scheduleOk || !resolvedCareSiteId}
+            title={
+              !scheduleOk
+                ? "Resolva o conflito de horário para agendar"
+                : !resolvedCareSiteId
+                  ? "Selecione a unidade"
+                  : undefined
+            }
           >
             {save.isPending
               ? "Salvando…"
@@ -786,13 +800,18 @@ function DayTimeline({
     endMin: number;
   } | null>(null);
   const onChangeRangeRef = useRef(onChangeRange);
-  onChangeRangeRef.current = onChangeRange;
+  useEffect(() => {
+    onChangeRangeRef.current = onChangeRange;
+  });
 
-  const { start: workStart, end: workEnd } = workWindow(day);
-  const totalMinutes = (workEnd.getTime() - workStart.getTime()) / 60_000;
+  const { start: workStart, end: workEnd } = useMemo(() => workWindow(day), [day]);
+  const totalMinutes = useMemo(
+    () => (workEnd.getTime() - workStart.getTime()) / 60_000,
+    [workStart, workEnd],
+  );
   const height = (totalMinutes / 60) * PX_PER_HOUR;
-  const workStartMin = minutesFromMidnight(workStart);
-  const workEndMin = minutesFromMidnight(workEnd);
+  const workStartMin = useMemo(() => minutesFromMidnight(workStart), [workStart]);
+  const workEndMin = useMemo(() => minutesFromMidnight(workEnd), [workEnd]);
 
   function topPct(d: Date) {
     const m = Math.max(0, minutesFromMidnight(d) - workStartMin);

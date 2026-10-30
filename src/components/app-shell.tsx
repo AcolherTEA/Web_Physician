@@ -3,12 +3,23 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Baby, CalendarDays, LogOut, Menu, Stethoscope, Users, X } from "lucide-react";
-import { Suspense, useEffect, useRef, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 
 import { PageSkeleton } from "@/components/skeleton";
 import {
   WorkplaceSidebarControls,
   WorkplaceTopBar,
+  workplaceHeightCollapse,
+  workplaceSideFade,
+  workplaceTopFade,
 } from "@/components/workplace-context";
 import { logout } from "@/lib/api/auth";
 import { useEmbedMode } from "@/lib/embed";
@@ -20,16 +31,39 @@ const NAV = [
   { href: "/caregivers", label: "Cuidadores", icon: Users },
 ];
 
-/**
- * Collapse top workplace after scrolling past COLLAPSE; expand only near top while
- * scrolling up. Ignore events briefly after a toggle — hiding the top bar grows
- * <main> and can clamp scrollTop to 0, which used to re-expand and flicker.
- */
-const SCROLL_COLLAPSE_AT = 80;
-const SCROLL_EXPAND_AT = 12;
-const SCROLL_LOCK_MS = 180;
+/** Scroll distance (px) that maps to full collapse progress. */
+const SCROLL_RANGE = 150;
 
-function AppShellInner({ children }: { children: React.ReactNode }) {
+/** SoftSelect / chip tone for goo blobs (matches dark SoftSelect surface on sidebar). */
+const GOO_CHIP = "#1b625a";
+
+type AnchorRect = { cx: number; cy: number; w: number; h: number };
+
+function clamp01(t: number) {
+  return Math.min(1, Math.max(0, t));
+}
+
+function smoothstep(t: number) {
+  return t * t * (3 - 2 * t);
+}
+
+function segment(t: number, keys: number[], values: number[]) {
+  for (let i = 0; i < 3; i++) {
+    if (t <= keys[i + 1]!) {
+      const u = smoothstep((t - keys[i]!) / (keys[i + 1]! - keys[i]!));
+      return values[i]! + (values[i + 1]! - values[i]!) * u;
+    }
+  }
+  return values[3]!;
+}
+
+function readRect(el: Element | null): AnchorRect | null {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, w: r.width, h: r.height };
+}
+
+function AppShellInner({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const embed = useEmbedMode();
   const router = useRouter();
@@ -37,63 +71,212 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   const hydrated = useAuthStore((s) => s.hydrated);
   const clearSession = useAuthStore((s) => s.clearSession);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [topWorkplaceVisible, setTopWorkplaceVisible] = useState(true);
+  const [collapseProgress, setCollapseProgress] = useState(0);
+
   const mainRef = useRef<HTMLElement>(null);
-  const lastScrollTop = useRef(0);
-  const ignoreScrollUntil = useRef(0);
-  const topVisibleRef = useRef(true);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const gooRef = useRef<HTMLDivElement>(null);
+  const blobRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const progressCur = useRef(0);
+  const progressTgt = useRef(0);
+  const progressPublished = useRef(0);
+  const rafRef = useRef(0);
+  const reduceMotionRef = useRef(false);
+  const startAnchors = useRef<[AnchorRect, AnchorRect] | null>(null);
+  const endAnchors = useRef<[AnchorRect, AnchorRect] | null>(null);
+  const mdMqRef = useRef<MediaQueryList | null>(null);
 
   useEffect(() => {
     if (hydrated && !session) router.replace("/login");
   }, [hydrated, session, router]);
 
+  const applyCssVars = useCallback((p: number) => {
+    const root = shellRef.current;
+    if (!root) return;
+    const a = workplaceTopFade(p);
+    const b = workplaceSideFade(p);
+    const c = workplaceHeightCollapse(p);
+    root.style.setProperty("--wp-collapse", String(p));
+    root.style.setProperty("--wp-top-fade", String(a));
+    root.style.setProperty("--wp-side-fade", String(b));
+    root.style.setProperty("--wp-height-c", String(c));
+  }, []);
+
+  const drawGoo = useCallback((p: number) => {
+    const goo = gooRef.current;
+    const blobs = blobRefs.current;
+    const S = startAnchors.current;
+    const E = endAnchors.current;
+    const md = mdMqRef.current?.matches ?? false;
+    const reduce = reduceMotionRef.current;
+
+    if (!goo || !S || !E || !md || reduce || blobs.length < 6) {
+      if (goo) goo.style.filter = "none";
+      for (const el of blobs) {
+        if (el) el.style.cssText = "width:0;height:0;opacity:0";
+      }
+      return;
+    }
+
+    const mid = p > 0.003 && p < 0.997;
+    goo.style.filter = mid ? "url(#workplace-goo-filter)" : "none";
+    goo.style.opacity = mid ? "1" : "0";
+
+    const keys = [0, 0.2, 0.72, 1];
+    const mainBlobs = [blobs[0], blobs[1]];
+    const dripBlobs = [blobs[2], blobs[3], blobs[4], blobs[5]];
+
+    mainBlobs.forEach((el, i) => {
+      if (!el) return;
+      const d = i * 0.1;
+      const t = clamp01((p - d) / (1 - d));
+      const s = S[i]!;
+      const e = E[i]!;
+      const m = smoothstep(t);
+      const w = segment(t, keys, [s.w, 42, 42, e.w]);
+      const h = segment(t, keys, [s.h, 42, 42, e.h]);
+      const cx = s.cx + (e.cx - s.cx) * m + Math.sin(Math.PI * t) * (i ? -60 : 45);
+      const cy = s.cy + (e.cy - s.cy) * m;
+      el.style.cssText = `width:${w}px;height:${h}px;left:${cx - w / 2}px;top:${cy - h / 2}px;opacity:1`;
+    });
+
+    dripBlobs.forEach((el, j) => {
+      if (!el) return;
+      const t = clamp01((p - 0.05 - j * 0.05) / 0.7);
+      const m = smoothstep(t);
+      const a = S[j % 2]!;
+      const b = E[(j + 1) % 2]!;
+      const z = Math.sin(Math.PI * t) * (20 - j * 3);
+      const cx = a.cx + (b.cx - a.cx) * m + Math.sin(Math.PI * 2 * t + j * 1.7) * 30;
+      const cy = a.cy + (b.cy - a.cy) * m;
+      el.style.cssText = `width:${z}px;height:${z}px;left:${cx - z / 2}px;top:${cy - z / 2}px;opacity:1`;
+    });
+  }, []);
+
+  const measureAnchors = useCallback(() => {
+    const root = shellRef.current;
+    if (!root) return;
+
+    const topOrg = root.querySelector('[data-workplace-anchor="top-org"]');
+    const topSite = root.querySelector('[data-workplace-anchor="top-site"]');
+    // Prefer desktop sidebar slots (mobile drawer duplicates anchors when open).
+    const desktopAside = root.querySelector("aside.hidden.md\\:flex") ?? root.querySelector("aside");
+    const sideOrg =
+      desktopAside?.querySelector('[data-workplace-anchor="side-org"]') ??
+      root.querySelector('[data-workplace-anchor="side-org"]');
+    const sideSite =
+      desktopAside?.querySelector('[data-workplace-anchor="side-site"]') ??
+      root.querySelector('[data-workplace-anchor="side-site"]');
+
+    const s0 = readRect(topOrg);
+    const s1 = readRect(topSite);
+    const e0 = readRect(sideOrg);
+    const e1 = readRect(sideSite);
+
+    if (s0 && s1 && e0 && e1 && s0.w > 0 && e0.w > 0) {
+      startAnchors.current = [s0, s1];
+      endAnchors.current = [e0, e1];
+    } else {
+      startAnchors.current = null;
+      endAnchors.current = null;
+    }
+
+    drawGoo(progressCur.current);
+  }, [drawGoo]);
+
   useEffect(() => {
-    topVisibleRef.current = topWorkplaceVisible;
-  }, [topWorkplaceVisible]);
+    const mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const mqMd = window.matchMedia("(min-width: 768px)");
+    reduceMotionRef.current = mqReduce.matches;
+    mdMqRef.current = mqMd;
+
+    const onReduce = () => {
+      reduceMotionRef.current = mqReduce.matches;
+      drawGoo(progressCur.current);
+    };
+    const onMd = () => {
+      measureAnchors();
+    };
+
+    mqReduce.addEventListener("change", onReduce);
+    mqMd.addEventListener("change", onMd);
+    return () => {
+      mqReduce.removeEventListener("change", onReduce);
+      mqMd.removeEventListener("change", onMd);
+    };
+  }, [drawGoo, measureAnchors]);
 
   useEffect(() => {
     const el = mainRef.current;
     if (!el) return;
 
-    function applyVisible(next: boolean) {
-      if (next === topVisibleRef.current) return;
-      topVisibleRef.current = next;
-      ignoreScrollUntil.current = Date.now() + SCROLL_LOCK_MS;
-      setTopWorkplaceVisible(next);
+    function tick() {
+      rafRef.current = 0;
+      const reduce = reduceMotionRef.current;
+      const cur = progressCur.current;
+      const tgt = progressTgt.current;
+      const next = cur + (tgt - cur) * (reduce ? 1 : 0.14);
+      const settled = Math.abs(tgt - next) < 0.001;
+      progressCur.current = settled ? tgt : next;
+      const p = progressCur.current;
+      applyCssVars(p);
+      drawGoo(p);
+      // Publish to React in coarse steps — CSS vars + goo already drive the frame.
+      const bucket = Math.round(p * 40) / 40;
+      if (bucket !== progressPublished.current || settled) {
+        progressPublished.current = bucket;
+        setCollapseProgress(p);
+      }
+      if (!settled) rafRef.current = requestAnimationFrame(tick);
     }
 
     function onScroll() {
       const main = mainRef.current;
       if (!main) return;
-      const y = main.scrollTop;
-      const prevY = lastScrollTop.current;
-      lastScrollTop.current = y;
-
-      if (Date.now() < ignoreScrollUntil.current) return;
-
       const maxScroll = main.scrollHeight - main.clientHeight;
-      // Too little overflow: keep top bar; sidebar copy stays hidden.
-      if (maxScroll < SCROLL_COLLAPSE_AT) {
-        applyVisible(true);
-        return;
-      }
-
-      const visible = topVisibleRef.current;
-      if (visible && y >= SCROLL_COLLAPSE_AT) {
-        applyVisible(false);
-        return;
-      }
-      // Expand only when user scrolls toward the top (not when layout clamped scrollTop).
-      if (!visible && y <= SCROLL_EXPAND_AT && y < prevY) {
-        applyVisible(true);
-      }
+      // Too little overflow: stay expanded.
+      const tgt = maxScroll < SCROLL_RANGE * 0.5 ? 0 : clamp01(main.scrollTop / SCROLL_RANGE);
+      // Capture SoftSelect rects while still expanded, before the morph runs.
+      if (progressTgt.current < 0.02 && tgt >= 0.02) measureAnchors();
+      progressTgt.current = tgt;
+      if (!rafRef.current) rafRef.current = requestAnimationFrame(tick);
     }
 
-    lastScrollTop.current = el.scrollTop;
-    onScroll();
+    function onResize() {
+      measureAnchors();
+      onScroll();
+    }
+
+    progressCur.current = 0;
+    progressTgt.current = 0;
+    applyCssVars(0);
+    setCollapseProgress(0);
+
+    // Measure after SoftSelects paint.
+    const measureRaf = requestAnimationFrame(() => {
+      measureAnchors();
+      onScroll();
+    });
+
     el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-  }, [hydrated, session, embed]);
+    window.addEventListener("resize", onResize);
+    return () => {
+      cancelAnimationFrame(measureRaf);
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      el.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [hydrated, session, embed, applyCssVars, drawGoo, measureAnchors]);
+
+  // Remeasure after SoftSelects mount / workplace query settles.
+  useEffect(() => {
+    const t0 = window.setTimeout(() => measureAnchors(), 50);
+    const t1 = window.setTimeout(() => measureAnchors(), 300);
+    return () => {
+      window.clearTimeout(t0);
+      window.clearTimeout(t1);
+    };
+  }, [hydrated, session, measureAnchors]);
 
   if (!hydrated) {
     return (
@@ -124,7 +307,11 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
       .map((p) => p[0]?.toUpperCase() ?? "")
       .join("") || "?";
 
-  function renderSidebar(opts: { showWorkplace: boolean; onNavigate?: () => void }) {
+  function renderSidebar(opts: {
+    collapseProgress: number;
+    alwaysShowWorkplace?: boolean;
+    onNavigate?: () => void;
+  }) {
     return (
       <>
         <div className="border-b border-white/10 px-5 py-6">
@@ -162,7 +349,10 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <WorkplaceSidebarControls visible={opts.showWorkplace} />
+        <WorkplaceSidebarControls
+          collapseProgress={opts.collapseProgress}
+          alwaysVisible={opts.alwaysShowWorkplace}
+        />
 
         <div className="border-t border-white/10 p-4">
           <div className="flex items-center justify-between gap-2">
@@ -191,9 +381,52 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-sidebar">
+    <div
+      ref={shellRef}
+      className="flex h-dvh overflow-hidden bg-sidebar"
+      style={
+        {
+          "--wp-collapse": collapseProgress,
+          "--wp-top-fade": workplaceTopFade(collapseProgress),
+          "--wp-side-fade": workplaceSideFade(collapseProgress),
+          "--wp-height-c": workplaceHeightCollapse(collapseProgress),
+        } as CSSProperties
+      }
+    >
+      <svg width="0" height="0" className="absolute" aria-hidden="true">
+        <defs>
+          <filter id="workplace-goo-filter">
+            <feGaussianBlur in="SourceGraphic" stdDeviation="7" result="blur" />
+            <feColorMatrix
+              in="blur"
+              mode="matrix"
+              values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9"
+            />
+          </filter>
+        </defs>
+      </svg>
+
+      {/* Goo sits above chrome/panel, below SoftSelect anchors (z-30). */}
+      <div
+        ref={gooRef}
+        id="workplace-goo"
+        className="pointer-events-none fixed inset-0 z-[25] opacity-0"
+        aria-hidden="true"
+      >
+        {Array.from({ length: 6 }, (_, i) => (
+          <span
+            key={i}
+            ref={(node) => {
+              blobRefs.current[i] = node;
+            }}
+            className="absolute left-0 top-0 block rounded-full"
+            style={{ background: GOO_CHIP, width: 0, height: 0 }}
+          />
+        ))}
+      </div>
+
       <aside className="hidden h-full w-60 shrink-0 flex-col bg-sidebar text-white md:flex">
-        {renderSidebar({ showWorkplace: !topWorkplaceVisible })}
+        {renderSidebar({ collapseProgress })}
       </aside>
 
       {menuOpen ? (
@@ -214,7 +447,8 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               <X size={18} />
             </button>
             {renderSidebar({
-              showWorkplace: true,
+              collapseProgress: 0,
+              alwaysShowWorkplace: true,
               onNavigate: () => setMenuOpen(false),
             })}
           </aside>
@@ -234,19 +468,12 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
           <p className="text-sm font-semibold">Acolher TEA</p>
         </div>
 
-        <WorkplaceTopBar visible={topWorkplaceVisible} />
+        <WorkplaceTopBar collapseProgress={collapseProgress} />
 
-        {/*
-          Soft inner corner only while the workplace header is visible.
-          When it collapses into the sidebar, the content edge goes square again.
-        */}
+        {/* Soft top corner always — thin residual chrome keeps radius readable when collapsed. */}
         <main
           ref={mainRef}
-          className={`min-h-0 flex-1 overflow-y-auto overscroll-contain bg-shell p-4 transition-[border-radius] duration-300 ease-out sm:p-6 md:p-8 ${
-            topWorkplaceVisible
-              ? "rounded-tl-[1.75rem] md:rounded-tl-[2.25rem]"
-              : "rounded-tl-none"
-          }`}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-tl-[1.75rem] bg-shell p-4 sm:p-6 md:rounded-tl-[2.25rem] md:p-8"
         >
           {children}
         </main>
@@ -255,7 +482,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children }: { children: ReactNode }) {
   return (
     <Suspense
       fallback={

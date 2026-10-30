@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, CalendarPlus, Plus, Stethoscope, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 
@@ -16,6 +17,7 @@ import {
 } from "@/components/ui";
 import { authErrorMessage } from "@/lib/api/client";
 import { createConsultation } from "@/lib/api/consultations";
+import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
 import { createPatient, listPatients } from "@/lib/api/patients";
 import { useAuthStore } from "@/stores/auth-store";
 import { useWorkplaceStore } from "@/stores/workplace-store";
@@ -29,6 +31,11 @@ type Props = {
 };
 
 export function NewConsultationFlow({ open, onClose }: Props) {
+  if (!open) return null;
+  return <NewConsultationFlowSession onClose={onClose} />;
+}
+
+function NewConsultationFlowSession({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const session = useAuthStore((s) => s.session);
@@ -47,26 +54,11 @@ export function NewConsultationFlow({ open, onClose }: Props) {
   const [caregiverEmail, setCaregiverEmail] = useState("");
 
   useEffect(() => {
-    if (!open) return;
-    setStep("intent");
-    setIntent(null);
-    setSearch("");
-    setDebounced("");
-    setError(null);
-    setSchedulePatientId(null);
-    setFullName("");
-    setBirthDate("");
-    setSex("NOT_INFORMED");
-    setCaregiverEmail("");
-  }, [open]);
-
-  useEffect(() => {
     const t = window.setTimeout(() => setDebounced(search.trim()), 250);
     return () => window.clearTimeout(t);
   }, [search]);
 
   useEffect(() => {
-    if (!open) return;
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape" && !schedulePatientId) onClose();
     }
@@ -77,12 +69,15 @@ export function NewConsultationFlow({ open, onClose }: Props) {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-  }, [open, onClose, schedulePatientId]);
+  }, [onClose, schedulePatientId]);
 
   const patients = useQuery({
     queryKey: ["patients", debounced, "new-consult-flow"],
-    queryFn: () => listPatients(debounced || undefined),
-    enabled: open && step === "patient" && !!session,
+    queryFn: () =>
+      listPatients(
+        debounced ? { q: debounced, size: MAX_PAGE_SIZE } : { size: MAX_PAGE_SIZE },
+      ),
+    enabled: step === "patient" && !!session,
   });
 
   const startNow = useMutation({
@@ -152,8 +147,6 @@ export function NewConsultationFlow({ open, onClose }: Props) {
     e.preventDefault();
     createChild.mutate();
   }
-
-  if (!open) return null;
 
   const busy = startNow.isPending || createChild.isPending;
   const title =
@@ -285,13 +278,13 @@ export function NewConsultationFlow({ open, onClose }: Props) {
 
                 {patients.isLoading ? (
                   <p className="text-sm text-muted">Carregando pacientes…</p>
-                ) : (patients.data ?? []).length === 0 ? (
+                ) : pageContent(patients.data).length === 0 ? (
                   <p className="rounded-2xl border border-dashed border-line bg-soft/50 px-4 py-8 text-center text-sm text-muted">
                     Nenhum paciente encontrado. Cadastre uma nova criança.
                   </p>
                 ) : (
                   <ul className="space-y-2">
-                    {(patients.data ?? []).map((p) => (
+                    {pageContent(patients.data).map((p) => (
                       <li key={p.id}>
                         <button
                           type="button"
@@ -352,6 +345,17 @@ export function NewConsultationFlow({ open, onClose }: Props) {
                   required
                   placeholder="cuidador@email.com"
                 />
+                <p className="text-xs text-muted">
+                  Cadastro rápido para a consulta. Perfil completo (município, clínico, alergias) em{" "}
+                  <Link
+                    href="/patients/new"
+                    className="font-medium text-primary underline-offset-2 hover:underline"
+                    onClick={onClose}
+                  >
+                    Novo paciente
+                  </Link>
+                  .
+                </p>
                 <Button
                   type="submit"
                   className="w-full"

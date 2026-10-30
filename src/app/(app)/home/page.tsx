@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useMemo, useState } from "react";
 
 import { DatePickerButton } from "@/components/date-picker";
+import { Skeleton } from "@/components/skeleton";
 import { ManageConsultationActions } from "@/components/manage-consultation-actions";
 import { NewConsultationFlow } from "@/components/new-consultation-flow";
 import {
@@ -262,7 +263,11 @@ export default function AgendaHomePage() {
         </div>
 
         {query.isLoading ? (
-          <p className="text-sm text-muted">Carregando agenda…</p>
+          <div className="space-y-4" role="status" aria-label="Carregando agenda">
+            {Array.from({ length: 3 }, (_, i) => (
+              <Skeleton key={i} className="h-20 w-full rounded-2xl" />
+            ))}
+          </div>
         ) : items.length === 0 ? (
           <EmptyState>
             Nenhuma consulta neste dia. Escolha outro dia ou agende a partir do paciente.

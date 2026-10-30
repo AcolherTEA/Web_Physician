@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Prévia · Panorama (Análises)</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --soft: #eef1f6;
+      --primary: #0d5552;
+      --primary-soft: #e2f0ee;
+      --text: #1e3331;
+      --text-strong: #102524;
+      --muted: #6a807c;
+      --line: #e3e7ee;
+      --success: #2a9a82;
+      --amber: #c48a3a;
+      --danger: #c45b5b;
+      --shadow: 0 1px 2px rgba(16,37,36,.04), 0 8px 24px rgba(16,37,36,.06);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "IBM Plex Sans", system-ui, sans-serif;
+      background: #f4f6f8;
+      color: var(--text);
+    }
+    .shell {
+      display: grid;
+      grid-template-columns: 220px 1fr;
+      min-height: 100vh;
+    }
+    aside {
+      background: #0c3d3c;
+      color: #e8f3f1;
+      padding: 20px 16px;
+    }
+    aside .brand { font-weight: 700; font-size: 15px; margin-bottom: 28px; }
+    aside nav a {
+      display: block;
+      color: #8fb0ad;
+      text-decoration: none;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+    aside nav a.on { background: #e8f3f1; color: #0c3d3c; font-weight: 600; }
+    main { padding: 28px 32px 48px; max-width: 1200px; }
+    h1 { font-family: Georgia, "Literata", serif; font-size: 28px; color: var(--text-strong); margin: 0; }
+    .sub { color: var(--muted); font-size: 14px; margin: 6px 0 18px; }
+    .tabs {
+      display: inline-flex;
+      background: var(--soft);
+      border-radius: 999px;
+      padding: 4px;
+      gap: 2px;
+      margin-bottom: 16px;
+    }
+    .tabs span {
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .tabs span.on { background: var(--primary); color: #fff; }
+    .period {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .chip {
+      background: var(--soft);
+      border-radius: 999px;
+      padding: 4px;
+      display: inline-flex;
+      gap: 2px;
+    }
+    .chip b {
+      background: var(--primary);
+      color: #fff;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+    }
+    .chip i {
+      font-style: normal;
+      padding: 6px 12px;
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .grid3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1.35fr;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .card {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+    }
+    .card h2 { margin: 0; font-size: 15px; color: var(--text-strong); }
+    .card .desc { margin: 4px 0 10px; font-size: 12px; color: var(--muted); }
+    .badge {
+      display: inline-block;
+      background: var(--soft);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .badge.warn { background: #f8f0e4; color: var(--amber); }
+    .outcome {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+    }
+    .outcome-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .outcome-head h2 {
+      margin: 0;
+      font-size: 17px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text-strong);
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; }
+    .fields {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    .field {
+      background: color-mix(in srgb, var(--soft) 70%, white);
+      border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+      border-radius: 20px;
+      padding: 14px;
+    }
+    .field-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .field h3 { margin: 0; font-size: 13px; color: var(--text-strong); }
+    .field p { margin: 2px 0 0; font-size: 11px; color: var(--muted); }
+    .pie-wrap { display: flex; justify-content: center; }
+    .note {
+      margin-top: 8px;
+      padding: 12px 14px;
+      background: var(--primary-soft);
+      border-radius: 12px;
+      font-size: 12px;
+      color: var(--primary);
+    }
+    @media (max-width: 960px) {
+      .shell { grid-template-columns: 1fr; }
+      aside { display: none; }
+      .grid3, .fields { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside>
+      <div class="brand">Acolher TEA · Médico</div>
+      <nav>
+        <a href="#">Pacientes</a>
+        <a class="on" href="#">Análises</a>
+        <a href="#">Agenda</a>
+      </nav>
+    </aside>
+    <main>
+      <h1>Análises</h1>
+      <p class="sub">Panorama, séries, indicadores resumidos e comparação — tudo nesta ficha.</p>
+
+      <div class="tabs">
+        <span class="on">Panorama</span>
+        <span>Geral</span>
+        <span>Insights</span>
+        <span>Comparar</span>
+      </div>
+
+      <div class="period">
+        <div class="chip"><b>30d</b><i>7d</i><i>90d</i><i>Custom</i></div>
+        <span style="font-size:13px;color:var(--muted)">2026-09-29 → 2026-10-29</span>
+      </div>
+
+      <div class="grid3">
+        <section class="card">
+          <h2>Preenchimento do diário</h2>
+          <p class="desc">42 ciclos no período</p>
+          <div class="pie-wrap">
+            <svg width="220" height="160" viewBox="0 0 400 270" aria-label="Pizza preenchimento">
+              <ellipse cx="200" cy="168" rx="88" ry="14" fill="rgba(16,37,36,.08)" />
+              <path d="M200,146 L200,54 A92,92 0 1 1 112.4,198 Z" fill="#2a9a82" />
+              <path d="M200,146 L112.4,198 A92,92 0 0 1 200,54 Z" fill="#c48a3a" />
+              <circle cx="172" cy="110" r="70" fill="url(#g1)" opacity=".25" />
+              <defs>
+                <radialGradient id="g1" cx="35%" cy="30%" r="70%">
+                  <stop offset="0%" stop-color="#fff" />
+                  <stop offset="100%" stop-color="transparent" />
+                </radialGradient>
+              </defs>
+              <text x="290" y="100" font-size="13" font-weight="700" fill="#2F166E">72%</text>
+              <text x="290" y="116" font-size="11" fill="#002F6B">completo</text>
+              <text x="48" y="190" font-size="13" font-weight="700" fill="#2F166E">28%</text>
+              <text x="48" y="206" font-size="11" fill="#002F6B">parcial</text>
+            </svg>
+          </div>
+          <span class="badge warn">5 atrasados (12%)</span>
+        </section>
+
+        <section class="card">
+          <h2>Adesão à medicação</h2>
+          <p class="desc">86 administrações registradas</p>
+          <div class="pie-wrap">
+            <svg width="220" height="160" viewBox="0 0 400 270">
+              <ellipse cx="200" cy="168" rx="88" ry="14" fill="rgba(16,37,36,.08)" />
+              <path d="M200,146 L200,54 A92,92 0 1 1 95,170 Z" fill="#0d5552" />
+              <path d="M200,146 L95,170 A92,92 0 0 1 150,228 Z" fill="#c45b5b" />
+              <path d="M200,146 L150,228 A92,92 0 0 1 230,230 Z" fill="#c48a3a" />
+              <path d="M200,146 L230,230 A92,92 0 0 1 200,54 Z" fill="#6a807c" />
+              <text x="285" y="95" font-size="12" font-weight="700" fill="#2F166E">68%</text>
+              <text x="285" y="110" font-size="10" fill="#002F6B">conforme</text>
+            </svg>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Registros por desfecho</h2>
+          <p class="desc">O que a família mais acompanhou.</p>
+          <div style="display:flex;align-items:center;gap:16px;justify-content:center;padding:8px 0">
+            <svg width="150" height="140" viewBox="40 40 320 220">
+              <ellipse cx="200" cy="168" rx="88" ry="14" fill="rgba(16,37,36,.08)" />
+              <path d="M200,146 L200,54 A92,92 0 0 1 285,110 Z" fill="#0B4F56" />
+              <path d="M200,146 L285,110 A92,92 0 0 1 270,210 Z" fill="#1A9B86" />
+              <path d="M200,146 L270,210 A92,92 0 0 1 130,220 Z" fill="#B53A3D" />
+              <path d="M200,146 L130,220 A92,92 0 0 1 200,54 Z" fill="#C9852A" />
+            </svg>
+            <div style="font-size:12px;line-height:1.7;color:var(--text)">
+              <div><span style="color:#0B4F56">●</span> Sono · 18</div>
+              <div><span style="color:#1A9B86">●</span> Alimentação · 14</div>
+              <div><span style="color:#B53A3D">●</span> Sociabilidade · 7</div>
+              <div><span style="color:#C9852A">●</span> Intercorrência · 3</div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="outcome">
+        <div class="outcome-head">
+          <h2><span class="dot" style="background:#1A9B86"></span>Sono</h2>
+          <span style="font-size:13px;color:var(--muted)">18 registros no período</span>
+        </div>
+        <div class="fields">
+          <article class="field">
+            <div class="field-top">
+              <div>
+                <h3>Qualidade do sono</h3>
+                <p>18 respostas</p>
+              </div>
+              <span class="badge">mais: Bom</span>
+            </div>
+            <div class="pie-wrap">
+              <svg width="200" height="140" viewBox="40 30 320 230">
+                <ellipse cx="200" cy="168" rx="80" ry="12" fill="rgba(16,37,36,.07)" />
+                <path d="M200,146 L200,54 A92,92 0 0 1 290,146 Z" fill="#2a9a82" />
+                <path d="M200,146 L290,146 A92,92 0 0 1 200,238 Z" fill="#0d5552" />
+                <path d="M200,146 L200,238 A92,92 0 0 1 110,146 Z" fill="#c48a3a" />
+                <path d="M200,146 L110,146 A92,92 0 0 1 200,54 Z" fill="#c45b5b" />
+                <text x="268" y="88" font-size="11" font-weight="700" fill="#2F166E">36%</text>
+                <text x="268" y="102" font-size="10" fill="#002F6B">bom</text>
+              </svg>
+            </div>
+          </article>
+          <article class="field">
+            <div class="field-top">
+              <div>
+                <h3>Horas dormidas</h3>
+                <p>18 respostas</p>
+              </div>
+              <span class="badge">média ~7h</span>
+            </div>
+            <div class="pie-wrap">
+              <svg width="200" height="140" viewBox="40 30 320 230">
+                <ellipse cx="200" cy="168" rx="80" ry="12" fill="rgba(16,37,36,.07)" />
+                <path d="M200,146 L200,54 A92,92 0 1 1 108,180 Z" fill="#0d5552" />
+                <path d="M200,146 L108,180 A92,92 0 0 1 200,54 Z" fill="#1A9B86" />
+              </svg>
+            </div>
+          </article>
+          <article class="field">
+            <div class="field-top">
+              <div>
+                <h3>Despertar noturno</h3>
+                <p>16 respostas</p>
+              </div>
+              <span class="badge">mais: Não</span>
+            </div>
+            <div class="pie-wrap">
+              <svg width="200" height="140" viewBox="40 30 320 230">
+                <ellipse cx="200" cy="168" rx="80" ry="12" fill="rgba(16,37,36,.07)" />
+                <path d="M200,146 L200,54 A92,92 0 1 1 140,220 Z" fill="#6a807c" />
+                <path d="M200,146 L140,220 A92,92 0 0 1 200,54 Z" fill="#c48a3a" />
+              </svg>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="outcome">
+        <div class="outcome-head">
+          <h2><span class="dot" style="background:#0B4F56"></span>Alimentação</h2>
+          <span style="font-size:13px;color:var(--muted)">14 registros no período</span>
+        </div>
+        <div class="fields">
+          <article class="field">
+            <div class="field-top">
+              <div>
+                <h3>Aceitação das refeições</h3>
+                <p>14 respostas</p>
+              </div>
+              <span class="badge">mais: Parcial</span>
+            </div>
+            <div class="pie-wrap">
+              <svg width="200" height="140" viewBox="40 30 320 230">
+                <ellipse cx="200" cy="168" rx="80" ry="12" fill="rgba(16,37,36,.07)" />
+                <path d="M200,146 L200,54 A92,92 0 0 1 280,190 Z" fill="#1A9B86" />
+                <path d="M200,146 L280,190 A92,92 0 0 1 120,210 Z" fill="#c48a3a" />
+                <path d="M200,146 L120,210 A92,92 0 0 1 200,54 Z" fill="#c45b5b" />
+              </svg>
+            </div>
+          </article>
+          <article class="field">
+            <div class="field-top">
+              <div>
+                <h3>Seletividade</h3>
+                <p>12 respostas</p>
+              </div>
+              <span class="badge">mais: Alta</span>
+            </div>
+            <div class="pie-wrap">
+              <svg width="200" height="140" viewBox="40 30 320 230">
+                <ellipse cx="200" cy="168" rx="80" ry="12" fill="rgba(16,37,36,.07)" />
+                <path d="M200,146 L200,54 A92,92 0 1 1 95,160 Z" fill="#B53A3D" />
+                <path d="M200,146 L95,160 A92,92 0 0 1 200,54 Z" fill="#1A9B86" />
+              </svg>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <p class="note">
+        Prévia estática da aba <b>Panorama</b> (branch <code>feat/panorama-graficos</code>).
+        Na app real: Paciente → Análises → aba Panorama. Os números aqui são ilustrativos.
+      </p>
+    </main>
+  </div>
+</body>
+</html>

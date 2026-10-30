@@ -1,4 +1,5 @@
 import { apiFetch, apiFetchRaw } from "./client";
+import { appendPageParams, type PageResponse } from "./pagination";
 
 export type Medication = {
   id: string;
@@ -154,12 +155,18 @@ export function deleteMedication(patientId: string, medicationId: string) {
   });
 }
 
-export function listAdministrations(patientId: string, from?: string, to?: string) {
+export function listAdministrations(
+  patientId: string,
+  from?: string,
+  to?: string,
+  paging?: { page?: number; size?: number },
+) {
   const params = new URLSearchParams();
   if (from) params.set("from", from);
   if (to) params.set("to", to);
+  appendPageParams(params, paging?.page, paging?.size);
   const q = params.toString();
-  return apiFetch<Administration[]>(
+  return apiFetch<PageResponse<Administration>>(
     `/api/v1/patients/${patientId}/medications/administrations${q ? `?${q}` : ""}`,
   );
 }
@@ -258,13 +265,15 @@ export function listDiaryHistory(
   outcomeCode?: string,
   from?: string,
   to?: string,
+  paging?: { page?: number; size?: number },
 ) {
   const params = new URLSearchParams();
   if (outcomeCode) params.set("outcomeCode", outcomeCode);
   if (from) params.set("from", from);
   if (to) params.set("to", to);
+  appendPageParams(params, paging?.page, paging?.size);
   const q = params.toString();
-  return apiFetch<{ items: DiaryHistoryItem[] }>(
+  return apiFetch<PageResponse<DiaryHistoryItem>>(
     `/api/v1/patients/${patientId}/diary/history${q ? `?${q}` : ""}`,
   );
 }

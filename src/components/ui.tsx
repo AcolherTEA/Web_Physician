@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -13,6 +14,20 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
 } from "react";
+
+function normalizeSearch(raw: string) {
+  return raw
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "");
+}
+
+function optionMatchesQuery(opt: { label: string; description?: string }, query: string) {
+  if (!query) return true;
+  const hay = normalizeSearch(`${opt.label} ${opt.description ?? ""}`);
+  return hay.includes(query);
+}
 
 /** Volta no histórico do navegador; se não houver origem interna, vai para o fallback (padrão: home). */
 export function HistoryBackButton({
@@ -150,6 +165,8 @@ export type SoftSelectOption = {
   value: string;
   label: string;
   description?: string;
+  /** Optional section header in the dropdown (e.g. "Acompanhados"). */
+  group?: string;
 };
 
 /** Custom select — native `<option>` lists ignore site styling; this matches soft UI. */
@@ -158,6 +175,7 @@ export function SoftSelect({
   onChange,
   options,
   placeholder = "Selecionar",
+  searchPlaceholder = "Buscar…",
   disabled = false,
   tone = "light",
   className = "",
@@ -168,6 +186,7 @@ export function SoftSelect({
   onChange: (value: string) => void;
   options: SoftSelectOption[];
   placeholder?: string;
+  searchPlaceholder?: string;
   disabled?: boolean;
   tone?: "light" | "dark";
   className?: string;
@@ -175,14 +194,26 @@ export function SoftSelect({
   size?: "sm" | "md";
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const selected = options.find((o) => o.value === value);
   const dark = tone === "dark";
   const compact = size === "sm";
+  const normalizedQuery = normalizeSearch(query);
+
+  const filtered = useMemo(
+    () => options.filter((o) => optionMatchesQuery(o, normalizedQuery)),
+    [options, normalizedQuery],
+  );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setQuery("");
+      return;
+    }
+    const t = window.setTimeout(() => searchRef.current?.focus(), 0);
     function onDoc(e: MouseEvent) {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
     }
@@ -192,6 +223,7 @@ export function SoftSelect({
     document.addEventListener("mousedown", onDoc);
     window.addEventListener("keydown", onKey);
     return () => {
+      window.clearTimeout(t);
       document.removeEventListener("mousedown", onDoc);
       window.removeEventListener("keydown", onKey);
     };
@@ -228,46 +260,281 @@ export function SoftSelect({
       </button>
 
       {open ? (
-        <ul
-          id={listId}
-          role="listbox"
-          aria-label={ariaLabel}
-          className="absolute left-0 right-0 z-[60] mt-1.5 max-h-60 overflow-y-auto overscroll-contain rounded-2xl border border-line/80 bg-card p-1.5 shadow-[var(--shadow-card)]"
+        <div
+          className="absolute left-0 right-0 z-[60] mt-1.5 overflow-hidden rounded-2xl border border-line/80 bg-card shadow-[var(--shadow-card)]"
+          role="presentation"
         >
-          {options.length === 0 ? (
-            <li className="px-3 py-2.5 text-sm text-muted">{placeholder}</li>
-          ) : (
-            options.map((opt) => {
-              const active = opt.value === value;
-              return (
-                <li key={opt.value} role="option" aria-selected={active}>
-                  <button
-                    type="button"
-                    className={`flex w-full items-start gap-2 rounded-xl px-3 py-2.5 text-left transition duration-150 ${
-                      active
-                        ? "bg-primary-soft text-text-strong"
-                        : "text-text-strong hover:bg-soft"
-                    }`}
-                    onClick={() => {
-                      onChange(opt.value);
-                      setOpen(false);
-                    }}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold leading-snug">{opt.label}</span>
-                      {opt.description ? (
-                        <span className="mt-0.5 block text-xs text-muted">{opt.description}</span>
-                      ) : null}
-                    </span>
-                    {active ? (
-                      <Check size={16} className="mt-0.5 shrink-0 text-primary" aria-hidden />
+          <div className="border-b border-line/70 p-2">
+            <label className="flex items-center gap-2 rounded-xl border border-input-border bg-input-bg px-2.5 py-1.5">
+              <Search size={14} className="shrink-0 text-muted" aria-hidden />
+              <input
+                ref={searchRef}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={searchPlaceholder}
+                className="min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-muted"
+                aria-label={searchPlaceholder}
+                autoComplete="off"
+              />
+              {query ? (
+                <button
+                  type="button"
+                  className="rounded-full p-0.5 text-muted hover:text-text-strong"
+                  onClick={() => setQuery("")}
+                  aria-label="Limpar busca"
+                >
+                  <X size={14} />
+                </button>
+              ) : null}
+            </label>
+          </div>
+          <ul
+            id={listId}
+            role="listbox"
+            aria-label={ariaLabel}
+            className="max-h-52 overflow-y-auto overscroll-contain p-1.5"
+          >
+            {options.length === 0 ? (
+              <li className="px-3 py-2.5 text-sm text-muted">{placeholder}</li>
+            ) : filtered.length === 0 ? (
+              <li className="px-3 py-2.5 text-sm text-muted">Nenhuma opção encontrada.</li>
+            ) : (
+              filtered.map((opt, index) => {
+                const active = opt.value === value;
+                const showGroup =
+                  !!opt.group && (index === 0 || filtered[index - 1]?.group !== opt.group);
+                return (
+                  <li key={opt.value} role="option" aria-selected={active}>
+                    {showGroup ? (
+                      <div
+                        className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-muted"
+                        aria-hidden
+                      >
+                        {opt.group}
+                      </div>
                     ) : null}
-                  </button>
-                </li>
-              );
-            })
-          )}
-        </ul>
+                    <button
+                      type="button"
+                      className={`flex w-full items-start gap-2 rounded-xl px-3 py-2.5 text-left transition duration-150 ${
+                        active
+                          ? "bg-primary-soft text-text-strong"
+                          : "text-text-strong hover:bg-soft"
+                      }`}
+                      onClick={() => {
+                        onChange(opt.value);
+                        setOpen(false);
+                      }}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold leading-snug">{opt.label}</span>
+                        {opt.description ? (
+                          <span className="mt-0.5 block text-xs text-muted">{opt.description}</span>
+                        ) : null}
+                      </span>
+                      {active ? (
+                        <Check size={16} className="mt-0.5 shrink-0 text-primary" aria-hidden />
+                      ) : null}
+                    </button>
+                  </li>
+                );
+              })
+            )}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Multi-select with search — same soft chrome as SoftSelect. */
+export function SoftMultiSelect({
+  values,
+  onChange,
+  options,
+  placeholder = "Selecionar",
+  searchPlaceholder = "Buscar…",
+  disabled = false,
+  className = "",
+  "aria-label": ariaLabel,
+  size = "md",
+}: {
+  values: string[];
+  onChange: (values: string[]) => void;
+  options: SoftSelectOption[];
+  placeholder?: string;
+  searchPlaceholder?: string;
+  disabled?: boolean;
+  className?: string;
+  "aria-label"?: string;
+  size?: "sm" | "md";
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const rootRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listId = useId();
+  const compact = size === "sm";
+  const valueSet = useMemo(() => new Set(values), [values]);
+  const normalizedQuery = normalizeSearch(query);
+
+  const filtered = useMemo(
+    () => options.filter((o) => optionMatchesQuery(o, normalizedQuery)),
+    [options, normalizedQuery],
+  );
+
+  const selectedLabels = useMemo(
+    () => options.filter((o) => valueSet.has(o.value)).map((o) => o.label),
+    [options, valueSet],
+  );
+
+  const triggerLabel =
+    selectedLabels.length === 0
+      ? placeholder
+      : selectedLabels.length <= 2
+        ? selectedLabels.join(", ")
+        : `${selectedLabels.length} selecionados`;
+
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      return;
+    }
+    const t = window.setTimeout(() => searchRef.current?.focus(), 0);
+    function onDoc(e: MouseEvent) {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onDoc);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(t);
+      document.removeEventListener("mousedown", onDoc);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  function toggle(value: string) {
+    if (valueSet.has(value)) onChange(values.filter((v) => v !== value));
+    else onChange([...values, value]);
+  }
+
+  return (
+    <div ref={rootRef} className={`relative min-w-0 ${className}`}>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((v) => !v)}
+        className={`flex w-full items-center gap-2 rounded-full border border-input-border bg-input-bg text-left text-text outline-none transition duration-200 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50 ${
+          compact ? "px-3 py-2 text-xs" : "px-3.5 py-2.5 text-sm"
+        }`}
+      >
+        <span
+          className={`min-w-0 flex-1 truncate ${selectedLabels.length ? "" : "text-muted"}`}
+        >
+          {triggerLabel}
+        </span>
+        <ChevronDown
+          size={compact ? 14 : 16}
+          className={`shrink-0 text-muted transition duration-200 ${open ? "rotate-180" : ""}`}
+          aria-hidden
+        />
+      </button>
+
+      {open ? (
+        <div
+          className="absolute left-0 right-0 z-[60] mt-1.5 overflow-hidden rounded-2xl border border-line/80 bg-card shadow-[var(--shadow-card)]"
+          role="presentation"
+        >
+          <div className="border-b border-line/70 p-2">
+            <label className="flex items-center gap-2 rounded-xl border border-input-border bg-input-bg px-2.5 py-1.5">
+              <Search size={14} className="shrink-0 text-muted" aria-hidden />
+              <input
+                ref={searchRef}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={searchPlaceholder}
+                className="min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-muted"
+                aria-label={searchPlaceholder}
+                autoComplete="off"
+              />
+              {query ? (
+                <button
+                  type="button"
+                  className="rounded-full p-0.5 text-muted hover:text-text-strong"
+                  onClick={() => setQuery("")}
+                  aria-label="Limpar busca"
+                >
+                  <X size={14} />
+                </button>
+              ) : null}
+            </label>
+          </div>
+          <ul
+            id={listId}
+            role="listbox"
+            aria-multiselectable
+            aria-label={ariaLabel}
+            className="max-h-52 overflow-y-auto overscroll-contain p-1.5"
+          >
+            {options.length === 0 ? (
+              <li className="px-3 py-2.5 text-sm text-muted">{placeholder}</li>
+            ) : filtered.length === 0 ? (
+              <li className="px-3 py-2.5 text-sm text-muted">Nenhuma opção encontrada.</li>
+            ) : (
+              filtered.map((opt, index) => {
+                const active = valueSet.has(opt.value);
+                const showGroup =
+                  !!opt.group && (index === 0 || filtered[index - 1]?.group !== opt.group);
+                return (
+                  <li key={opt.value} role="option" aria-selected={active}>
+                    {showGroup ? (
+                      <div
+                        className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-muted"
+                        aria-hidden
+                      >
+                        {opt.group}
+                      </div>
+                    ) : null}
+                    <button
+                      type="button"
+                      className={`flex w-full items-start gap-2 rounded-xl px-3 py-2.5 text-left transition duration-150 ${
+                        active
+                          ? "bg-primary-soft text-text-strong"
+                          : "text-text-strong hover:bg-soft"
+                      }`}
+                      onClick={() => toggle(opt.value)}
+                    >
+                      <span
+                        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                          active
+                            ? "border-primary bg-primary text-on-primary"
+                            : "border-line bg-card"
+                        }`}
+                        aria-hidden
+                      >
+                        {active ? <Check size={12} strokeWidth={3} /> : null}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold leading-snug">{opt.label}</span>
+                        {opt.description ? (
+                          <span className="mt-0.5 block text-xs text-muted">{opt.description}</span>
+                        ) : null}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })
+            )}
+          </ul>
+        </div>
       ) : null}
     </div>
   );
@@ -545,13 +812,24 @@ export function ChipSelect({
   colors?: string[];
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const titleId = useId();
+  const searchRef = useRef<HTMLInputElement>(null);
   const selected = options.filter((o) => values.includes(o.id));
   const preview = selected.slice(0, 4);
   const extra = Math.max(0, selected.length - preview.length);
+  const normalizedQuery = normalizeSearch(query);
+  const filteredOptions = useMemo(
+    () => options.filter((o) => optionMatchesQuery({ label: o.label }, normalizedQuery)),
+    [options, normalizedQuery],
+  );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setQuery("");
+      return;
+    }
+    const t = window.setTimeout(() => searchRef.current?.focus(), 0);
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") setOpen(false);
     }
@@ -559,6 +837,7 @@ export function ChipSelect({
     document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
     return () => {
+      window.clearTimeout(t);
       document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKey);
     };
@@ -636,46 +915,80 @@ export function ChipSelect({
             </div>
 
             <div className="grid min-h-0 flex-1 gap-0 overflow-hidden md:grid-cols-[minmax(0,1fr)_220px]">
-              <div
-                className="overflow-y-auto overscroll-contain p-4"
-                onWheel={(e) => e.stopPropagation()}
-              >
-                <ul className="space-y-1">
-                  {options.map((opt) => {
-                    const on = values.includes(opt.id);
-                    const colorIdx = values.indexOf(opt.id);
-                    const color =
-                      colorIdx >= 0 && colors?.length
-                        ? colors[colorIdx % colors.length]
-                        : undefined;
-                    return (
-                      <li key={opt.id}>
-                        <label
-                          className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition ${
-                            on ? "bg-primary-soft text-text-strong" : "hover:bg-soft"
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            className="h-4 w-4 accent-primary"
-                            checked={on}
-                            onChange={() => toggle(opt.id)}
-                          />
-                          {color ? (
-                            <span
-                              className="h-2.5 w-2.5 shrink-0 rounded-full"
-                              style={{ backgroundColor: color }}
-                              aria-hidden
-                            />
-                          ) : (
-                            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-line" aria-hidden />
-                          )}
-                          <span className="font-medium">{opt.label}</span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
+              <div className="flex min-h-0 flex-col">
+                <div className="border-b border-line p-3">
+                  <label className="flex items-center gap-2 rounded-xl border border-input-border bg-input-bg px-2.5 py-1.5">
+                    <Search size={14} className="shrink-0 text-muted" aria-hidden />
+                    <input
+                      ref={searchRef}
+                      type="search"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder="Buscar…"
+                      className="min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-muted"
+                      aria-label="Buscar opções"
+                      autoComplete="off"
+                    />
+                    {query ? (
+                      <button
+                        type="button"
+                        className="rounded-full p-0.5 text-muted hover:text-text-strong"
+                        onClick={() => setQuery("")}
+                        aria-label="Limpar busca"
+                      >
+                        <X size={14} />
+                      </button>
+                    ) : null}
+                  </label>
+                </div>
+                <div
+                  className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4"
+                  onWheel={(e) => e.stopPropagation()}
+                >
+                  <ul className="space-y-1">
+                    {filteredOptions.length === 0 ? (
+                      <li className="px-3 py-2.5 text-sm text-muted">Nenhuma opção encontrada.</li>
+                    ) : (
+                      filteredOptions.map((opt) => {
+                        const on = values.includes(opt.id);
+                        const colorIdx = values.indexOf(opt.id);
+                        const color =
+                          colorIdx >= 0 && colors?.length
+                            ? colors[colorIdx % colors.length]
+                            : undefined;
+                        return (
+                          <li key={opt.id}>
+                            <label
+                              className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition ${
+                                on ? "bg-primary-soft text-text-strong" : "hover:bg-soft"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                className="h-4 w-4 accent-primary"
+                                checked={on}
+                                onChange={() => toggle(opt.id)}
+                              />
+                              {color ? (
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                  style={{ backgroundColor: color }}
+                                  aria-hidden
+                                />
+                              ) : (
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full bg-line"
+                                  aria-hidden
+                                />
+                              )}
+                              <span className="font-medium">{opt.label}</span>
+                            </label>
+                          </li>
+                        );
+                      })
+                    )}
+                  </ul>
+                </div>
               </div>
 
               <aside className="border-t border-line bg-soft/50 p-4 md:border-l md:border-t-0">

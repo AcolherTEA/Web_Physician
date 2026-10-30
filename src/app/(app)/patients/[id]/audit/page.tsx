@@ -3,6 +3,8 @@
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 
+import { PageSkeleton } from "@/components/skeleton";
+
 /** Auditoria fica fora do fluxo do médico; rota mantida só por compatibilidade. */
 function AuditRedirect() {
   const params = useParams<{ id: string }>();
@@ -20,7 +22,7 @@ function AuditRedirect() {
 
 export default function AuditPage() {
   return (
-    <Suspense fallback={<p className="text-sm text-muted">Carregando…</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <AuditRedirect />
     </Suspense>
   );

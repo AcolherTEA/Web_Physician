@@ -7,6 +7,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 
 import { DiaryCycleDetailModal } from "@/components/diary-cycle-detail-modal";
+import { Skeleton } from "@/components/skeleton";
 import { Button, EmptyState, ErrorText, PageHeader } from "@/components/ui";
 import {
   getOutcomeContinuity,
@@ -14,6 +15,7 @@ import {
   type DiaryHistoryItem,
 } from "@/lib/api/clinical";
 import { authErrorMessage } from "@/lib/api/client";
+import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
 import { useAuthStore } from "@/stores/auth-store";
 
 export default function OutcomeDetailPage() {
@@ -30,9 +32,12 @@ export default function OutcomeDetailPage() {
   });
   const history = useQuery({
     queryKey: ["history-outcome", patientId, code],
-    queryFn: () => listDiaryHistory(patientId, code),
+    queryFn: () =>
+      listDiaryHistory(patientId, code, undefined, undefined, { size: MAX_PAGE_SIZE }),
     enabled: !!session && !!patientId && !!code,
   });
+
+  const historyItems = pageContent(history.data);
 
   return (
     <div>
@@ -52,13 +57,17 @@ export default function OutcomeDetailPage() {
       <section className="mb-6">
         <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-muted">Continuidade</h2>
         {continuity.isLoading ? (
-          <p className="text-sm text-muted">Carregando…</p>
+          <div className="flex flex-wrap gap-2" role="status" aria-label="Carregando continuidade">
+            {Array.from({ length: 6 }, (_, i) => (
+              <Skeleton key={i} className="h-16 min-w-[120px] flex-1 rounded-xl sm:flex-none" />
+            ))}
+          </div>
         ) : !(continuity.data?.slots.length) ? (
           <EmptyState>Sem slots no intervalo.</EmptyState>
         ) : (
           <div className="flex flex-wrap gap-2">
             {continuity.data.slots.map((slot) => {
-              const match = (history.data?.items ?? []).find((i) => i.cycleId === slot.cycleId);
+              const match = historyItems.find((i) => i.cycleId === slot.cycleId);
               const clickable = Boolean(slot.cycleId && match);
               const className = `min-w-[120px] rounded-xl border px-3 py-2 text-left text-xs transition ${
                 slot.late
@@ -100,12 +109,16 @@ export default function OutcomeDetailPage() {
           Histórico filtrado
         </h2>
         {history.isLoading ? (
-          <p className="text-sm text-muted">Carregando…</p>
-        ) : !(history.data?.items.length) ? (
+          <div className="space-y-3" role="status" aria-label="Carregando histórico">
+            {Array.from({ length: 4 }, (_, i) => (
+              <Skeleton key={i} className="h-24 w-full rounded-2xl" />
+            ))}
+          </div>
+        ) : !historyItems.length ? (
           <EmptyState>Sem registros deste desfecho.</EmptyState>
         ) : (
           <ol className="space-y-3">
-            {history.data.items.map((item) => (
+            {historyItems.map((item) => (
               <li key={item.cycleId}>
                 <button
                   type="button"

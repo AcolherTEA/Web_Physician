@@ -1,4 +1,5 @@
 import { apiFetch } from "./client";
+import { appendPageParams, type PageResponse } from "./pagination";
 import type {
   AllergyType,
   AutismSupportLevel,
@@ -89,11 +90,22 @@ export type UpdatePatientBody = {
   allergies: AllergyBody[];
 };
 
-export function listPatients(q?: string) {
-  const params = new URLSearchParams();
-  if (q?.trim()) params.set("q", q.trim());
-  const qs = params.toString();
-  return apiFetch<PatientSummary[]>(`/api/v1/patients${qs ? `?${qs}` : ""}`);
+export type ListPatientsParams = {
+  q?: string;
+  page?: number;
+  size?: number;
+};
+
+export function listPatients(params?: string | ListPatientsParams) {
+  const search = new URLSearchParams();
+  if (typeof params === "string") {
+    if (params.trim()) search.set("q", params.trim());
+  } else if (params) {
+    if (params.q?.trim()) search.set("q", params.q.trim());
+    appendPageParams(search, params.page, params.size);
+  }
+  const qs = search.toString();
+  return apiFetch<PageResponse<PatientSummary>>(`/api/v1/patients${qs ? `?${qs}` : ""}`);
 }
 
 export function getPatient(patientId: string) {

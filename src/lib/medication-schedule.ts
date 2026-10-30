@@ -103,7 +103,7 @@ function generateEveryHours(anchor: string, intervalHours: number): string[] {
   if (!parsed || intervalHours < 1) return [];
   const out: string[] = [];
   let h = parsed.h;
-  let m = parsed.m;
+  const m = parsed.m;
   const start = formatClock(h, m);
   do {
     out.push(formatClock(h, m));

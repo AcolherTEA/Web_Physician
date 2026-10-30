@@ -6,10 +6,12 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { ManageConsultationActions } from "@/components/manage-consultation-actions";
+import { Skeleton } from "@/components/skeleton";
 import { ScheduleConsultationModal } from "@/components/schedule-consultation-modal";
 import { Badge, Button, EmptyState, ErrorText, PageHeader } from "@/components/ui";
 import { formatTime, plannedEnd, plannedStart } from "@/lib/consultation-agenda";
 import { authErrorMessage } from "@/lib/api/client";
+import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
 import {
   createConsultation,
   listConsultations,
@@ -75,7 +77,7 @@ export default function ConsultationsPage() {
 
   const query = useQuery({
     queryKey: ["consultations", patientId],
-    queryFn: () => listConsultations(patientId),
+    queryFn: () => listConsultations(patientId, { size: MAX_PAGE_SIZE }),
     enabled: !!session && !!patientId,
   });
 
@@ -100,7 +102,7 @@ export default function ConsultationsPage() {
     onError: (err) => setError(authErrorMessage(err)),
   });
 
-  const rows = query.data ?? [];
+  const rows = pageContent(query.data);
 
   return (
     <div>
@@ -140,7 +142,11 @@ export default function ConsultationsPage() {
       <ErrorText>{query.error ? authErrorMessage(query.error) : null}</ErrorText>
 
       {query.isLoading ? (
-        <p className="text-sm text-muted">Carregando consultas…</p>
+        <div className="space-y-3" role="status" aria-label="Carregando consultas">
+          {Array.from({ length: 4 }, (_, i) => (
+            <Skeleton key={i} className="h-24 w-full rounded-2xl" />
+          ))}
+        </div>
       ) : rows.length === 0 ? (
         <EmptyState>Nenhuma consulta ainda. Agende ou inicie uma agora.</EmptyState>
       ) : (

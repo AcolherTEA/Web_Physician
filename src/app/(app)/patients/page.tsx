@@ -15,6 +15,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { PatientEntryModal } from "@/components/patient-entry-modal";
+import { PageSkeleton, Skeleton } from "@/components/skeleton";
 import type { PatientEntryTarget } from "@/components/patient-entry-modal";
 import {
   Avatar,
@@ -25,6 +26,7 @@ import {
   SearchField,
 } from "@/components/ui";
 import { authErrorMessage } from "@/lib/api/client";
+import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
 import { listPatients } from "@/lib/api/patients";
 import type { PatientSummary } from "@/lib/api/types";
 import { useAuthStore } from "@/stores/auth-store";
@@ -85,19 +87,22 @@ function PatientsContent() {
 
   const catalogQuery = useQuery({
     queryKey: ["patients", ""],
-    queryFn: () => listPatients(),
+    queryFn: () => listPatients({ size: MAX_PAGE_SIZE }),
     enabled: !!session,
     staleTime: 60_000,
   });
 
   const listQuery = useQuery({
     queryKey: ["patients", submitted],
-    queryFn: () => listPatients(submitted || undefined),
+    queryFn: () =>
+      listPatients(
+        submitted ? { q: submitted, size: MAX_PAGE_SIZE } : { size: MAX_PAGE_SIZE },
+      ),
     enabled: !!session,
   });
 
-  const catalog = catalogQuery.data ?? [];
-  const searched = listQuery.data ?? [];
+  const catalog = pageContent(catalogQuery.data);
+  const searched = pageContent(listQuery.data);
 
   const totalCount = catalog.length;
   const pendingCount = useMemo(() => catalog.filter(isPending).length, [catalog]);
@@ -112,7 +117,7 @@ function PatientsContent() {
   }, [searched]);
 
   const rows = useMemo(() => {
-    let list =
+    const list =
       status === "pending"
         ? searched.filter(isPending)
         : status === "complete"
@@ -251,12 +256,16 @@ function PatientsContent() {
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2 px-1">
         <div>
           <h2 className="text-lg font-semibold text-text-strong">Lista de pacientes</h2>
-          <p className="text-sm text-muted">
-            {listQuery.isLoading
-              ? "Carregando…"
-              : `Exibindo ${rows.length} de ${statusCounts.all} paciente${statusCounts.all === 1 ? "" : "s"}`}
-            {submitted ? ` · busca “${submitted}”` : ""}
-          </p>
+          <div className="text-sm text-muted">
+            {listQuery.isLoading ? (
+              <Skeleton className="inline-block h-4 w-52 max-w-full rounded-full" />
+            ) : (
+              <>
+                {`Exibindo ${rows.length} de ${statusCounts.all} paciente${statusCounts.all === 1 ? "" : "s"}`}
+                {submitted ? ` · busca “${submitted}”` : ""}
+              </>
+            )}
+          </div>
         </div>
         <button
           type="button"
@@ -271,7 +280,11 @@ function PatientsContent() {
       </div>
 
       {listQuery.isLoading ? (
-        <p className="text-sm text-muted">Carregando pacientes…</p>
+        <div className="space-y-3" role="status" aria-label="Carregando pacientes">
+          {Array.from({ length: 5 }, (_, i) => (
+            <Skeleton key={i} className="h-[4.25rem] w-full rounded-[1.25rem]" />
+          ))}
+        </div>
       ) : rows.length === 0 ? (
         <EmptyState>
           {submitted || status !== "all"
@@ -336,7 +349,7 @@ function PatientsContent() {
 
 export default function PatientsPage() {
   return (
-    <Suspense fallback={<p className="text-sm text-muted">Carregando…</p>}>
+    <Suspense fallback={<PageSkeleton variant="list" />}>
       <PatientsContent />
     </Suspense>
   );
