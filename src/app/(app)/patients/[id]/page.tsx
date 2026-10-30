@@ -9,6 +9,7 @@ import {
   EditPatientButton,
   EditPatientModal,
 } from "@/components/edit-patient-modal";
+import { PatientSummary } from "@/components/patient-summary";
 import { PageSkeleton, QueryErrorState, Skeleton } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
 import { Badge, Button, EmptyState, Field, SectionCard } from "@/components/ui";
@@ -136,6 +137,8 @@ export default function PatientDetailPage() {
           </Link>
         </div>
       ) : null}
+
+      <PatientSummary patient={patient} />
 
       <div className="grid gap-5 lg:grid-cols-2">
         <SectionCard

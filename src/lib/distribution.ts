@@ -108,6 +108,11 @@ const HIGHER_IS_WORSE = new Set([
   "SWEETS_DAYS",
 ]);
 
+/** Se um valor maior na escala é melhor para a criança (falso para intensidade, ultraprocessados…). */
+export function higherIsBetter(fieldCode: string) {
+  return !HIGHER_IS_WORSE.has(fieldCode);
+}
+
 const YES_IS_GOOD = new Set([
   "GI_OK",
   "THERAPY_DONE",
