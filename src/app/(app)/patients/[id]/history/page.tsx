@@ -45,6 +45,7 @@ import { useAuthStore } from "@/stores/auth-store";
 type Tab = "diary" | "meds";
 type MedFilter = "ALL" | "PRESCRIBED" | "ADHOC";
 type Period = "7" | "30" | "90" | "custom";
+type CadenceFilter = "ALL" | "DAILY" | "WEEKLY" | "MONTHLY" | "ADHOC";
 
 function medicationKey(a: Pick<Administration, "medicationId" | "medicationName">) {
   if (a.medicationId) return `id:${a.medicationId}`;
@@ -78,8 +79,23 @@ function formatDayHeading(dateKey: string) {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
-function cadenceLabel(cadence?: string | null) {
+function normalizeCadence(cadence?: string | null): CadenceFilter | "OTHER" {
   switch ((cadence ?? "").toUpperCase()) {
+    case "DAILY":
+      return "DAILY";
+    case "WEEKLY":
+      return "WEEKLY";
+    case "MONTHLY":
+      return "MONTHLY";
+    case "ADHOC":
+      return "ADHOC";
+    default:
+      return "OTHER";
+  }
+}
+
+function cadenceLabel(cadence?: string | null) {
+  switch (normalizeCadence(cadence)) {
     case "DAILY":
       return "Diário";
     case "WEEKLY":
@@ -93,8 +109,24 @@ function cadenceLabel(cadence?: string | null) {
   }
 }
 
+function cadenceBadgeVariant(
+  cadence?: string | null,
+): "default" | "muted" | "pending" | "success" {
+  switch (normalizeCadence(cadence)) {
+    case "WEEKLY":
+      return "default";
+    case "MONTHLY":
+      return "pending";
+    case "ADHOC":
+      return "success";
+    case "DAILY":
+    default:
+      return "muted";
+  }
+}
+
 function cadenceRank(cadence?: string | null) {
-  switch ((cadence ?? "").toUpperCase()) {
+  switch (normalizeCadence(cadence)) {
     case "DAILY":
       return 0;
     case "WEEKLY":
@@ -128,6 +160,7 @@ function PatientHistoryInner() {
   const [customFrom, setCustomFrom] = useState(() => daysAgoKeyFortaleza(30));
   const [customTo, setCustomTo] = useState(() => todayKeyFortaleza());
   const [outcomeFilter, setOutcomeFilter] = useState<string[]>([]);
+  const [cadenceFilter, setCadenceFilter] = useState<CadenceFilter>("ALL");
   const [medFilter, setMedFilter] = useState<MedFilter>("ALL");
   const [medicationFilter, setMedicationFilter] = useState<string[]>([]);
   const [selectedCycle, setSelectedCycle] = useState<DiaryHistoryItem | null>(null);
@@ -179,10 +212,29 @@ function PatientHistoryInner() {
       .sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
   }, [catalogQuery.data, diaryItems]);
 
+  const diaryAfterOutcome = useMemo(() => {
+    if (!outcomeFilter.length) return diaryItems;
+    const set = new Set(outcomeFilter);
+    return diaryItems.filter((i) => set.has(i.outcomeCode));
+  }, [diaryItems, outcomeFilter]);
+
+  const cadenceCounts = useMemo(() => {
+    const counts = { ALL: 0, DAILY: 0, WEEKLY: 0, MONTHLY: 0, ADHOC: 0 };
+    for (const item of diaryAfterOutcome) {
+      counts.ALL += 1;
+      const key = normalizeCadence(item.cadence);
+      if (key === "DAILY" || key === "WEEKLY" || key === "MONTHLY" || key === "ADHOC") {
+        counts[key] += 1;
+      }
+    }
+    return counts;
+  }, [diaryAfterOutcome]);
+
   const filteredDiary = useMemo(() => {
-    const list = !outcomeFilter.length
-      ? [...diaryItems]
-      : diaryItems.filter((i) => new Set(outcomeFilter).has(i.outcomeCode));
+    const list =
+      cadenceFilter === "ALL"
+        ? [...diaryAfterOutcome]
+        : diaryAfterOutcome.filter((i) => normalizeCadence(i.cadence) === cadenceFilter);
     list.sort((a, b) => {
       const day = (b.periodStart || "").localeCompare(a.periodStart || "");
       if (day) return day;
@@ -194,7 +246,7 @@ function PatientHistoryInner() {
       );
     });
     return list;
-  }, [diaryItems, outcomeFilter]);
+  }, [diaryAfterOutcome, cadenceFilter]);
 
   const diaryByDay = useMemo(
     () =>
@@ -314,16 +366,31 @@ function PatientHistoryInner() {
       {tab === "diary" ? (
         <SectionCard
           title="Histórico do diário"
-          description="Filtre por período e por um ou mais desfechos."
+          description="Agrupado por dia. Filtre por cadência (diário, semanal, mensal) e por desfecho."
           actions={
-            outcomeOptions.length ? (
-              <ChipSelect
-                title="Desfechos"
-                options={outcomeOptions}
-                values={outcomeFilter}
-                onChange={setOutcomeFilter}
+            <div className="flex flex-col items-stretch gap-2 sm:items-end">
+              <SegmentedControl
+                value={cadenceFilter}
+                onChange={setCadenceFilter}
+                options={[
+                  { value: "ALL", label: `Todas (${cadenceCounts.ALL})` },
+                  { value: "DAILY", label: `Diário (${cadenceCounts.DAILY})` },
+                  { value: "WEEKLY", label: `Semanal (${cadenceCounts.WEEKLY})` },
+                  { value: "MONTHLY", label: `Mensal (${cadenceCounts.MONTHLY})` },
+                  ...(cadenceCounts.ADHOC > 0
+                    ? [{ value: "ADHOC" as const, label: `Sob demanda (${cadenceCounts.ADHOC})` }]
+                    : []),
+                ]}
               />
-            ) : null
+              {outcomeOptions.length ? (
+                <ChipSelect
+                  title="Desfechos"
+                  options={outcomeOptions}
+                  values={outcomeFilter}
+                  onChange={setOutcomeFilter}
+                />
+              ) : null}
+            </div>
           }
         >
           {diaryQuery.error ? (
@@ -332,15 +399,26 @@ function PatientHistoryInner() {
               onRetry={() => void diaryQuery.refetch()}
             />
           ) : null}
-          {outcomeFilter.length > 0 ? (
+          {outcomeFilter.length > 0 || cadenceFilter !== "ALL" ? (
             <p className="mb-3 text-xs text-muted">
-              Filtrando {outcomeFilter.length} desfecho(s).{" "}
+              {[
+                outcomeFilter.length
+                  ? `${outcomeFilter.length} desfecho(s)`
+                  : null,
+                cadenceFilter !== "ALL" ? cadenceLabel(cadenceFilter) : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              .{" "}
               <button
                 type="button"
                 className="font-semibold text-primary underline-offset-2 hover:underline"
-                onClick={() => setOutcomeFilter([])}
+                onClick={() => {
+                  setOutcomeFilter([]);
+                  setCadenceFilter("ALL");
+                }}
               >
-                Limpar filtro
+                Limpar filtros
               </button>
             </p>
           ) : null}
@@ -353,7 +431,7 @@ function PatientHistoryInner() {
           ) : !filteredDiary.length ? (
             <EmptyState>
               {diaryItems.length
-                ? "Nenhum registro nos desfechos selecionados."
+                ? "Nenhum registro neste filtro."
                 : "Nenhum registro de diário neste período."}
             </EmptyState>
           ) : (
@@ -375,13 +453,21 @@ function PatientHistoryInner() {
                   <ol className="space-y-3">
                     {items.map((item) => {
                       const cadence = cadenceLabel(item.cadence);
+                      const cadenceKey = normalizeCadence(item.cadence);
+                      const startKey = (item.periodStart || "").slice(0, 10);
+                      const endKey = (item.periodEnd || "").slice(0, 10);
+                      const multiDay =
+                        !!startKey &&
+                        !!endKey &&
+                        startKey !== endKey &&
+                        (cadenceKey === "WEEKLY" || cadenceKey === "MONTHLY");
                       return (
                         <li key={item.cycleId}>
                           <button
                             type="button"
                             onClick={() => setSelectedCycle(item)}
                             className="flex w-full items-start gap-3 rounded-2xl border border-line bg-soft/40 p-4 text-left transition hover:border-primary/40 hover:bg-primary-soft/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                            aria-label={`Abrir detalhes de ${item.outcomeName || item.outcomeCode} em ${item.periodStart}`}
+                            aria-label={`Abrir detalhes de ${item.outcomeName || item.outcomeCode}${cadence ? `, ${cadence}` : ""} em ${item.periodStart}`}
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -391,11 +477,14 @@ function PatientHistoryInner() {
                                   </p>
                                   <p className="mt-0.5 font-mono text-xs text-muted">
                                     {item.outcomeCode}
+                                    {cadence ? ` · ${cadence}` : ""}
                                   </p>
                                 </div>
                                 <div className="flex flex-wrap gap-1.5">
                                   {cadence ? (
-                                    <Badge variant="muted">{cadence}</Badge>
+                                    <Badge variant={cadenceBadgeVariant(item.cadence)}>
+                                      {cadence}
+                                    </Badge>
                                   ) : null}
                                   <Badge variant={diaryFillBadge(item.fillStatus, item.late)}>
                                     {diaryFillLabelWithLate(item.fillStatus, item.late)}
@@ -404,9 +493,11 @@ function PatientHistoryInner() {
                               </div>
                               <p className="mt-2 text-sm text-muted">
                                 {[
-                                  item.periodEnd !== item.periodStart
-                                    ? `Período ${formatDateKeyPt(item.periodStart.slice(0, 10))} → ${formatDateKeyPt(item.periodEnd.slice(0, 10))}`
-                                    : null,
+                                  multiDay
+                                    ? `Período ${formatDateKeyPt(startKey)} → ${formatDateKeyPt(endKey)}`
+                                    : startKey
+                                      ? `Dia ${formatDateKeyPt(startKey)}`
+                                      : null,
                                   item.savedAt ? `salvo ${formatWhen(item.savedAt)}` : null,
                                 ]
                                   .filter(Boolean)
