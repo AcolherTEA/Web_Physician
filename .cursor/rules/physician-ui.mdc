@@ -1,0 +1,15 @@
+---
+description: Hierarquia e acabamento do Web Physician (evitar UI genérica de IA)
+globs: src/**/*.{tsx,css}
+alwaysApply: false
+---
+
+# Web Physician UI
+
+- Hierarquia antes de decoração: um foco claro por vista; um CTA primário.
+- Menos ruído, mesmas funções: progressive disclosure; secundário mais quieto.
+- Tipografia: `font-display` só em títulos de página; corpo legível; sem Inter/Roboto/system como “design”.
+- Superfícies frias + um accent teal; sem purple-SaaS, cream+terracotta, glow, cards decorativos empilhados.
+- Raio único (~12px / `rounded-xl`); sombra nenhuma ou uma elevação leve.
+- Listas e tipografia carregam hierarquia — não caixas idênticas para tudo.
+- Validar no browser após mudanças visíveis (fluxo + mobile ~375).

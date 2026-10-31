@@ -32,13 +32,18 @@ export type Medication = {
 
 export type Administration = {
   id: string;
+  patientId?: string | null;
   medicationId?: string | null;
+  plannedTimeId?: string | null;
+  plannedAt?: string | null;
   administeredAt: string;
   status: string;
+  varianceFlags?: string[] | null;
   medicationName?: string | null;
   medicationDose?: string | null;
   actualDose?: string | null;
   actualNotes?: string | null;
+  recordedBy?: string | null;
 };
 
 export type PatientInsights = {

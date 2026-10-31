@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { useParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 
+import { AdministrationDetailModal } from "@/components/administration-detail-modal";
 import { DiaryCycleDetailModal } from "@/components/diary-cycle-detail-modal";
 import { SoftDateField } from "@/components/soft-date-field";
 import { PageSkeleton, QueryErrorState, Skeleton } from "@/components/skeleton";
@@ -32,7 +33,13 @@ import {
   diaryFillBadge,
   diaryFillLabelWithLate,
 } from "@/lib/display-status";
-import { daysAgoKeyFortaleza, formatDateTimePt, todayKeyFortaleza } from "@/lib/fortaleza-date";
+import {
+  dateKeyFortalezaFromIso,
+  daysAgoKeyFortaleza,
+  formatDateKeyPt,
+  formatDateTimePt,
+  todayKeyFortaleza,
+} from "@/lib/fortaleza-date";
 import { useAuthStore } from "@/stores/auth-store";
 
 type Tab = "diary" | "meds";
@@ -58,6 +65,60 @@ function formatWhen(iso?: string | null) {
   return formatDateTimePt(iso);
 }
 
+function formatDayHeading(dateKey: string) {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  if (!y || !m || !d) return dateKey;
+  const date = new Date(y, m - 1, d);
+  const label = date.toLocaleDateString("pt-BR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+function cadenceLabel(cadence?: string | null) {
+  switch ((cadence ?? "").toUpperCase()) {
+    case "DAILY":
+      return "Diário";
+    case "WEEKLY":
+      return "Semanal";
+    case "MONTHLY":
+      return "Mensal";
+    case "ADHOC":
+      return "Sob demanda";
+    default:
+      return cadence?.trim() ? cadence : null;
+  }
+}
+
+function cadenceRank(cadence?: string | null) {
+  switch ((cadence ?? "").toUpperCase()) {
+    case "DAILY":
+      return 0;
+    case "WEEKLY":
+      return 1;
+    case "MONTHLY":
+      return 2;
+    case "ADHOC":
+      return 3;
+    default:
+      return 4;
+  }
+}
+
+function groupByDayKey<T>(items: T[], keyFn: (item: T) => string): Array<[string, T[]]> {
+  const map = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyFn(item);
+    const list = map.get(key) ?? [];
+    list.push(item);
+    map.set(key, list);
+  }
+  return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+}
+
 function PatientHistoryInner() {
   const params = useParams<{ id: string }>();
   const patientId = params.id;
@@ -70,6 +131,7 @@ function PatientHistoryInner() {
   const [medFilter, setMedFilter] = useState<MedFilter>("ALL");
   const [medicationFilter, setMedicationFilter] = useState<string[]>([]);
   const [selectedCycle, setSelectedCycle] = useState<DiaryHistoryItem | null>(null);
+  const [selectedAdmin, setSelectedAdmin] = useState<Administration | null>(null);
 
   const from = period === "custom" ? customFrom : daysAgoKeyFortaleza(Number(period));
   const to = period === "custom" ? customTo : todayKeyFortaleza();
@@ -118,10 +180,29 @@ function PatientHistoryInner() {
   }, [catalogQuery.data, diaryItems]);
 
   const filteredDiary = useMemo(() => {
-    if (!outcomeFilter.length) return diaryItems;
-    const set = new Set(outcomeFilter);
-    return diaryItems.filter((i) => set.has(i.outcomeCode));
+    const list = !outcomeFilter.length
+      ? [...diaryItems]
+      : diaryItems.filter((i) => new Set(outcomeFilter).has(i.outcomeCode));
+    list.sort((a, b) => {
+      const day = (b.periodStart || "").localeCompare(a.periodStart || "");
+      if (day) return day;
+      const cad = cadenceRank(a.cadence) - cadenceRank(b.cadence);
+      if (cad) return cad;
+      return (a.outcomeName || a.outcomeCode || "").localeCompare(
+        b.outcomeName || b.outcomeCode || "",
+        "pt-BR",
+      );
+    });
+    return list;
   }, [diaryItems, outcomeFilter]);
+
+  const diaryByDay = useMemo(
+    () =>
+      groupByDayKey(filteredDiary, (item) =>
+        (item.periodStart || "").slice(0, 10) || "sem-data",
+      ),
+    [filteredDiary],
+  );
 
   const administrations = pageContent(adminsQuery.data);
 
@@ -155,6 +236,14 @@ function PatientHistoryInner() {
     }
     return list;
   }, [administrations, medFilter, medicationFilter]);
+
+  const adminsByDay = useMemo(
+    () =>
+      groupByDayKey(filteredAdmins, (a) =>
+        a.administeredAt ? dateKeyFortalezaFromIso(a.administeredAt) : "sem-data",
+      ),
+    [filteredAdmins],
+  );
 
   const medCounts = useMemo(() => {
     const base =
@@ -268,38 +357,75 @@ function PatientHistoryInner() {
                 : "Nenhum registro de diário neste período."}
             </EmptyState>
           ) : (
-            <ol className="space-y-3">
-              {filteredDiary.map((item) => (
-                <li key={item.cycleId}>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCycle(item)}
-                    className="flex w-full items-start gap-3 rounded-2xl border border-line bg-soft/40 p-4 text-left transition hover:border-primary/40 hover:bg-primary-soft/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                    aria-label={`Abrir detalhes de ${item.outcomeName || item.outcomeCode} em ${item.periodStart}`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <p className="font-semibold text-text-strong">
-                            {item.outcomeName || item.outcomeCode || "Registro"}
-                          </p>
-                          <p className="mt-0.5 font-mono text-xs text-muted">{item.outcomeCode}</p>
-                        </div>
-                        <Badge variant={diaryFillBadge(item.fillStatus, item.late)}>
-                          {diaryFillLabelWithLate(item.fillStatus, item.late)}
-                        </Badge>
-                      </div>
-                      <p className="mt-2 text-sm text-muted">
-                        {item.periodStart}
-                        {item.periodEnd !== item.periodStart ? ` → ${item.periodEnd}` : ""}
-                        {item.savedAt ? ` · salvo ${formatWhen(item.savedAt)}` : ""}
-                      </p>
-                    </div>
-                    <ChevronRight size={18} className="mt-1 shrink-0 text-muted" aria-hidden />
-                  </button>
-                </li>
+            <div className="space-y-8">
+              {diaryByDay.map(([dayKey, items]) => (
+                <section key={dayKey} aria-labelledby={`diary-day-${dayKey}`}>
+                  <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                    <h3
+                      id={`diary-day-${dayKey}`}
+                      className="font-display text-base font-semibold tracking-tight text-text-strong sm:text-lg"
+                    >
+                      {dayKey === "sem-data" ? "Sem data" : formatDayHeading(dayKey)}
+                    </h3>
+                    <p className="text-xs text-muted">
+                      {items.length} registro{items.length === 1 ? "" : "s"}
+                      {dayKey !== "sem-data" ? ` · ${formatDateKeyPt(dayKey)}` : ""}
+                    </p>
+                  </div>
+                  <ol className="space-y-3">
+                    {items.map((item) => {
+                      const cadence = cadenceLabel(item.cadence);
+                      return (
+                        <li key={item.cycleId}>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedCycle(item)}
+                            className="flex w-full items-start gap-3 rounded-2xl border border-line bg-soft/40 p-4 text-left transition hover:border-primary/40 hover:bg-primary-soft/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                            aria-label={`Abrir detalhes de ${item.outcomeName || item.outcomeCode} em ${item.periodStart}`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div>
+                                  <p className="font-semibold text-text-strong">
+                                    {item.outcomeName || item.outcomeCode || "Registro"}
+                                  </p>
+                                  <p className="mt-0.5 font-mono text-xs text-muted">
+                                    {item.outcomeCode}
+                                  </p>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {cadence ? (
+                                    <Badge variant="muted">{cadence}</Badge>
+                                  ) : null}
+                                  <Badge variant={diaryFillBadge(item.fillStatus, item.late)}>
+                                    {diaryFillLabelWithLate(item.fillStatus, item.late)}
+                                  </Badge>
+                                </div>
+                              </div>
+                              <p className="mt-2 text-sm text-muted">
+                                {[
+                                  item.periodEnd !== item.periodStart
+                                    ? `Período ${formatDateKeyPt(item.periodStart.slice(0, 10))} → ${formatDateKeyPt(item.periodEnd.slice(0, 10))}`
+                                    : null,
+                                  item.savedAt ? `salvo ${formatWhen(item.savedAt)}` : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ") || "—"}
+                              </p>
+                            </div>
+                            <ChevronRight
+                              size={18}
+                              className="mt-1 shrink-0 text-muted"
+                              aria-hidden
+                            />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </section>
               ))}
-            </ol>
+            </div>
           )}
         </SectionCard>
       ) : (
@@ -359,11 +485,33 @@ function PatientHistoryInner() {
                 : "Nenhuma administração neste período."}
             </EmptyState>
           ) : (
-            <ol className="space-y-3">
-              {filteredAdmins.map((a) => (
-                <AdminRow key={a.id} admin={a} />
+            <div className="space-y-8">
+              {adminsByDay.map(([dayKey, items]) => (
+                <section key={dayKey} aria-labelledby={`meds-day-${dayKey}`}>
+                  <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                    <h3
+                      id={`meds-day-${dayKey}`}
+                      className="font-display text-base font-semibold tracking-tight text-text-strong sm:text-lg"
+                    >
+                      {dayKey === "sem-data" ? "Sem data" : formatDayHeading(dayKey)}
+                    </h3>
+                    <p className="text-xs text-muted">
+                      {items.length} administração{items.length === 1 ? "" : "ões"}
+                      {dayKey !== "sem-data" ? ` · ${formatDateKeyPt(dayKey)}` : ""}
+                    </p>
+                  </div>
+                  <ol className="space-y-3">
+                    {items.map((a) => (
+                      <AdminRow
+                        key={a.id}
+                        admin={a}
+                        onOpen={() => setSelectedAdmin(a)}
+                      />
+                    ))}
+                  </ol>
+                </section>
               ))}
-            </ol>
+            </div>
           )}
         </SectionCard>
       )}
@@ -374,35 +522,71 @@ function PatientHistoryInner() {
         open={!!selectedCycle}
         onClose={() => setSelectedCycle(null)}
       />
+      <AdministrationDetailModal
+        admin={selectedAdmin}
+        open={!!selectedAdmin}
+        onClose={() => setSelectedAdmin(null)}
+      />
     </div>
   );
 }
 
-function AdminRow({ admin: a }: { admin: Administration }) {
+function AdminRow({
+  admin: a,
+  onOpen,
+}: {
+  admin: Administration;
+  onOpen: () => void;
+}) {
   const kind = adminKind(a.status);
+  const prescribed = (a.medicationDose || "").trim();
+  const actual = (a.actualDose || "").trim();
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/,/g, ".")
+      .replace(/\s+/g, " ")
+      .replace(/\s*(mg|ml|g|mcg|gotas|cápsulas|capsulas|comprimidos|sachês|saches|ui|jatos)\s*$/i, "")
+      .trim();
+  const sameAmount =
+    !!prescribed && !!actual && norm(prescribed) === norm(actual);
+  const showDiff = a.status === "DIFFERENT" && !sameAmount;
+  const doseLine = showDiff
+    ? `${prescribed || "—"} → ${actual || "não informada"}`
+    : actual || prescribed || null;
+
   return (
-    <li className="rounded-2xl border border-line bg-soft/40 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="font-semibold text-text-strong">
-            {a.medicationName || "Medicamento"}
-            {a.medicationDose || a.actualDose ? (
-              <span className="font-normal text-muted">
-                {" "}
-                · {a.actualDose || a.medicationDose}
-              </span>
-            ) : null}
-          </p>
-          <p className="mt-1 text-sm text-muted">{formatWhen(a.administeredAt)}</p>
-          {a.actualNotes ? <p className="mt-1 text-sm text-text">{a.actualNotes}</p> : null}
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex w-full items-start gap-3 rounded-2xl border border-line bg-soft/40 p-4 text-left transition hover:border-primary/40 hover:bg-primary-soft/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        aria-label={`Abrir detalhes de ${a.medicationName || "medicação"}`}
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-semibold text-text-strong">
+                {a.medicationName || "Medicamento"}
+                {doseLine ? (
+                  <span className="font-normal text-muted"> · {doseLine}</span>
+                ) : null}
+              </p>
+              <p className="mt-1 text-sm text-muted">{formatWhen(a.administeredAt)}</p>
+              {a.actualNotes ? (
+                <p className="mt-1 line-clamp-2 text-sm text-text">{a.actualNotes}</p>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <Badge variant={kind === "ADHOC" ? "default" : "muted"}>
+                {kind === "ADHOC" ? "Avulsa" : "Prescrita"}
+              </Badge>
+              <Badge variant={adminStatusBadge(a.status)}>{adminStatusLabel(a.status)}</Badge>
+            </div>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          <Badge variant={kind === "ADHOC" ? "default" : "muted"}>
-            {kind === "ADHOC" ? "Avulsa" : "Prescrita"}
-          </Badge>
-          <Badge variant={adminStatusBadge(a.status)}>{adminStatusLabel(a.status)}</Badge>
-        </div>
-      </div>
+        <ChevronRight size={18} className="mt-1 shrink-0 text-muted" aria-hidden />
+      </button>
     </li>
   );
 }
