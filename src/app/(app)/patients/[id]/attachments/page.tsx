@@ -7,6 +7,7 @@ import { QueryErrorState, Skeleton } from "@/components/skeleton";
 import { Button, EmptyState, PageHeader } from "@/components/ui";
 import { downloadAttachment, listAttachments } from "@/lib/api/clinical";
 import { authErrorMessage } from "@/lib/api/client";
+import { attachmentTypeLabel } from "@/lib/clinical-labels";
 import { useAuthStore } from "@/stores/auth-store";
 
 export default function AttachmentsPage() {
@@ -50,7 +51,7 @@ export default function AttachmentsPage() {
                 <tr key={f.id} className="border-b border-line last:border-0">
                   <td className="px-4 py-3 font-medium">{f.originalName}</td>
                   <td className="px-4 py-3 text-muted">
-                    {f.entityType || f.contentType}
+                    {attachmentTypeLabel(f.entityType, f.contentType)}
                   </td>
                   <td className="px-4 py-3 text-muted">{Math.round(f.sizeBytes / 1024)} KB</td>
                   <td className="px-4 py-3">
