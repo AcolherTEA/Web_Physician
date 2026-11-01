@@ -14,7 +14,9 @@ import {
   draftToSaveBody,
   emptyPrescriptionDraft,
   formatDoseDisplay,
+  plannedIntervalDoses,
   previewCourseEndsOn,
+  previewCourseHint,
   scheduleModeLabel,
   suggestTimes,
   type PeriodOfDay,
@@ -149,11 +151,17 @@ export function PrescriptionForm({
                 <p className="text-xs text-muted">
                   {scheduleModeLabel(item.scheduleMode)} · {suggestTimes(item).join(", ")}
                   {item.courseType === "FIXED_DAYS"
-                    ? ` · ${item.durationDays} dias${
-                        previewCourseEndsOn(item.startsOn, item.durationDays)
-                          ? ` · até ${previewCourseEndsOn(item.startsOn, item.durationDays)}`
-                          : ""
-                      }`
+                    ? item.scheduleMode === "EVERY_N_HOURS"
+                      ? ` · ${item.durationDays} dias · ≈ ${plannedIntervalDoses(item.durationDays, item.intervalHours)} doses${
+                          previewCourseEndsOn(item.startsOn, item.durationDays)
+                            ? ` · previsão ${previewCourseEndsOn(item.startsOn, item.durationDays)}`
+                            : ""
+                        }`
+                      : ` · ${item.durationDays} dias${
+                          previewCourseEndsOn(item.startsOn, item.durationDays)
+                            ? ` · até ${previewCourseEndsOn(item.startsOn, item.durationDays)}`
+                            : ""
+                        }`
                     : " · contínuo"}
                 </p>
               </div>
@@ -223,11 +231,7 @@ export function PrescriptionForm({
               value={draft.startsOn}
               onChange={(iso) => patch({ startsOn: iso })}
             />
-            <p className="sm:col-span-2 text-xs text-muted">
-              {previewCourseEndsOn(draft.startsOn, draft.durationDays)
-                ? `Curso até ${previewCourseEndsOn(draft.startsOn, draft.durationDays)} (calendário).`
-                : "Informe duração e data de início."}
-            </p>
+            <p className="sm:col-span-2 text-xs text-muted">{previewCourseHint(draft)}</p>
           </>
         ) : (
           <p className="self-end text-sm text-muted">Sem data de término automática.</p>

@@ -101,12 +101,48 @@ export function previewCourseEndsOn(startsOn: string, durationDays: number): str
   return formatDateKeyPt(`${y}-${mo}-${d}`);
 }
 
+/** Doses previstas para FIXED_DAYS + EVERY_N_HOURS. */
+export function plannedIntervalDoses(durationDays: number, intervalHours: number): number {
+  if (!durationDays || !intervalHours || durationDays < 1 || intervalHours < 1) return 0;
+  return Math.ceil((durationDays * 24) / intervalHours);
+}
+
+/** Texto de preview do curso no formulário (intervalo = ciclos; demais = calendário). */
+export function previewCourseHint(draft: {
+  courseType: MedicationCourseType;
+  scheduleMode: ScheduleMode;
+  durationDays: number;
+  intervalHours: number;
+  startsOn: string;
+}): string {
+  if (draft.courseType !== "FIXED_DAYS") {
+    return "Sem data de término automática.";
+  }
+  const until = previewCourseEndsOn(draft.startsOn, draft.durationDays);
+  if (draft.scheduleMode === "EVERY_N_HOURS") {
+    const planned = plannedIntervalDoses(draft.durationDays, draft.intervalHours);
+    if (!planned) return "Informe duração e intervalo.";
+    return until
+      ? `≈ ${planned} doses · previsão até ${until} se pontual (atrasos alongam o calendário).`
+      : `≈ ${planned} doses (informe a data de início).`;
+  }
+  return until
+    ? `Curso até ${until} (calendário).`
+    : "Informe duração e data de início.";
+}
+
 export function formatCourseLabel(med: {
   courseType?: string | null;
   durationDays?: number | null;
   endsAt?: string | null;
+  scheduleMode?: string | null;
+  intervalHours?: number | null;
 }): string {
   if (med.courseType === "FIXED_DAYS" && med.durationDays) {
+    if (med.scheduleMode === "EVERY_N_HOURS" && med.intervalHours) {
+      const planned = plannedIntervalDoses(med.durationDays, med.intervalHours);
+      return `${med.durationDays} dias · a cada ${med.intervalHours}h (≈ ${planned} doses)`;
+    }
     const until = med.endsAt
       ? formatDateKeyPt(dateKeyFortalezaFromIso(med.endsAt))
       : null;
