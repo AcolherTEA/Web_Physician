@@ -12,7 +12,7 @@ type PersistedAuth = {
 export function readPersistedSession(storageKey: string): AuthSession | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(storageKey);
+    const raw = window.sessionStorage.getItem(storageKey);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PersistedAuth;
     return parsed.state?.session ?? parsed.session ?? null;

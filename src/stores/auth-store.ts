@@ -7,8 +7,10 @@ import type { AuthTokensResponse, UserSummary } from "@/lib/api/types";
 
 export const AUTH_STORAGE_KEY = "acolher-physician-auth";
 
+/** Sessão no cliente — refresh fica só no cookie HttpOnly (AUTH-001). */
 export type AuthSession = {
   accessToken: string;
+  /** Sempre vazio no client após BFF; mantido por compat de tipo. */
   refreshToken: string;
   expiresAt: number;
   user: UserSummary;
@@ -19,7 +21,6 @@ type AuthState = {
   hydrated: boolean;
   setHydrated: (value: boolean) => void;
   setSessionFromResponse: (data: AuthTokensResponse) => AuthSession;
-  /** Atualiza session sem passar pela API (sync entre abas). */
   setSession: (session: AuthSession | null) => void;
   clearSession: () => void;
 };
@@ -33,7 +34,7 @@ export const useAuthStore = create<AuthState>()(
       setSessionFromResponse: (data) => {
         const session: AuthSession = {
           accessToken: data.accessToken,
-          refreshToken: data.refreshToken,
+          refreshToken: "",
           expiresAt: Date.now() + (data.expiresIn ?? 0) * 1000,
           user: data.user,
         };
@@ -45,8 +46,18 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: AUTH_STORAGE_KEY,
-      storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ session: state.session }),
+      storage: createJSONStorage(() => sessionStorage),
+      // Não persistir refreshToken (sempre "").
+      partialize: (state) => ({
+        session: state.session
+          ? {
+              accessToken: state.session.accessToken,
+              refreshToken: "",
+              expiresAt: state.session.expiresAt,
+              user: state.session.user,
+            }
+          : null,
+      }),
       onRehydrateStorage: () => (state) => {
         state?.setHydrated(true);
       },
@@ -54,7 +65,7 @@ export const useAuthStore = create<AuthState>()(
   ),
 );
 
-/** Espelha login/logout feitos em outra aba (evento `storage` não dispara na aba que gravou). */
+/** Espelha login/logout feitos em outra aba. */
 export function bindAuthStorageSync() {
   if (typeof window === "undefined") return () => {};
   const onStorage = (event: StorageEvent) => {
@@ -70,7 +81,7 @@ export function bindAuthStorageSync() {
       const session = parsed.state?.session ?? null;
       useAuthStore.getState().setSession(session);
     } catch {
-      /* ignore corrupt payload */
+      /* ignore */
     }
   };
   window.addEventListener("storage", onStorage);

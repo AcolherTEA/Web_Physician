@@ -202,8 +202,9 @@ export function getInsights(patientId: string, from?: string, to?: string) {
   return apiFetch<PatientInsights>(`/api/v1/patients/${patientId}/insights${q ? `?${q}` : ""}`);
 }
 
-export function getAttentionInbox() {
-  return apiFetch<AttentionItem[]>("/api/v1/attention");
+export function getAttentionInbox(patientId?: string) {
+  const q = patientId ? `?patientId=${encodeURIComponent(patientId)}` : "";
+  return apiFetch<AttentionItem[]>(`/api/v1/attention${q}`);
 }
 
 export function getOutcomeContinuity(patientId: string, outcomeCode: string, from?: string, to?: string) {

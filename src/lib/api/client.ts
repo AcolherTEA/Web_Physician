@@ -1,12 +1,11 @@
-import { readPersistedSession, withAuthRefreshLock } from "@/lib/auth-cross-tab";
-import { AUTH_STORAGE_KEY, useAuthStore } from "@/stores/auth-store";
+import { withAuthRefreshLock } from "@/lib/auth-cross-tab";
+import { useAuthStore } from "@/stores/auth-store";
 import type { ApiErrorBody, AuthTokensResponse } from "./types";
 
 const CLIENT_ID = "web-physician";
 const AUTH_PUBLIC_PATH_RE =
   /\/api\/v1\/(?:health|legal-terms\/|auth\/(?:register|login|consents|refresh|forgot-password|verify-reset-code|reset-password|google\/))/;
-const REFRESH_PATH = "/api/v1/auth/refresh";
-/** Access ainda válido se faltar mais que isto (evita refresh duplo entre abas). */
+/** Access ainda válido se faltar mais que isto. */
 const ACCESS_SKEW_MS = 30_000;
 
 export function getApiBaseUrl(): string {
@@ -25,11 +24,11 @@ export class ApiError extends Error {
 
 let refreshing: Promise<string> | null = null;
 
-async function postRefresh(refreshToken: string): Promise<AuthTokensResponse | null> {
-  const response = await fetch(`${getApiBaseUrl()}${REFRESH_PATH}`, {
+/** Refresh via BFF (cookie HttpOnly) — AUTH-001. */
+async function postRefreshViaBff(): Promise<AuthTokensResponse | null> {
+  const response = await fetch("/api/auth/refresh", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Client-Id": CLIENT_ID },
-    body: JSON.stringify({ refreshToken }),
+    credentials: "same-origin",
   });
   if (!response.ok) return null;
   return (await response.json()) as AuthTokensResponse;
@@ -38,36 +37,12 @@ async function postRefresh(refreshToken: string): Promise<AuthTokensResponse | n
 async function refreshAccessToken(): Promise<string> {
   if (refreshing) return refreshing;
   refreshing = withAuthRefreshLock(async () => {
-    const persisted = readPersistedSession(AUTH_STORAGE_KEY);
-    if (persisted) {
-      const current = useAuthStore.getState().session;
-      if (
-        !current ||
-        current.refreshToken !== persisted.refreshToken ||
-        current.accessToken !== persisted.accessToken
-      ) {
-        useAuthStore.getState().setSession(persisted);
-      }
-      if (persisted.expiresAt > Date.now() + ACCESS_SKEW_MS) {
-        return persisted.accessToken;
-      }
+    const session = useAuthStore.getState().session;
+    if (session && session.expiresAt > Date.now() + ACCESS_SKEW_MS) {
+      return session.accessToken;
     }
 
-    const session = useAuthStore.getState().session ?? persisted;
-    if (!session?.refreshToken) return "";
-
-    let data = await postRefresh(session.refreshToken);
-    if (!data) {
-      const afterFail = readPersistedSession(AUTH_STORAGE_KEY);
-      if (afterFail?.refreshToken && afterFail.refreshToken !== session.refreshToken) {
-        useAuthStore.getState().setSession(afterFail);
-        if (afterFail.expiresAt > Date.now() + ACCESS_SKEW_MS) {
-          return afterFail.accessToken;
-        }
-        data = await postRefresh(afterFail.refreshToken);
-      }
-    }
-
+    const data = await postRefreshViaBff();
     if (!data) {
       useAuthStore.getState().clearSession();
       return "";
@@ -162,7 +137,6 @@ const STATUS_FALLBACK: Record<number, string> = {
   503: "Serviço temporariamente indisponível.",
 };
 
-/** Mensagem amigável para UI — nunca expõe detail técnico do backend. */
 export function friendlyError(error: unknown): string {
   if (error instanceof ApiError) {
     const code = String(error.data.code ?? error.data.details?.[0] ?? "");
@@ -176,7 +150,6 @@ export function friendlyError(error: unknown): string {
   return "Não foi possível concluir a operação. Tente de novo.";
 }
 
-/** @deprecated Prefer friendlyError — mantido para imports existentes. */
 export function authErrorMessage(error: unknown): string {
   return friendlyError(error);
 }

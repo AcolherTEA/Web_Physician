@@ -132,8 +132,8 @@ export function PatientSummary({ patient }: { patient: PatientDetail }) {
   const enabled = !!session && !!patientId;
 
   const attentionQuery = useQuery({
-    queryKey: ["attention-inbox"],
-    queryFn: getAttentionInbox,
+    queryKey: ["attention-inbox", patientId],
+    queryFn: () => getAttentionInbox(patientId),
     enabled,
   });
   const medsQuery = useQuery({
@@ -162,7 +162,7 @@ export function PatientSummary({ patient }: { patient: PatientDetail }) {
     enabled,
   });
 
-  const attention = attentionQuery.data?.find((i) => i.patientId === patientId);
+  const attention = attentionQuery.data?.[0];
   const reasons = attention ? attentionReasons(attention) : [];
   const activeMeds = (medsQuery.data ?? []).filter((m) => m.active);
 

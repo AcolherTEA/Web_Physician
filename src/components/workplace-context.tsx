@@ -275,6 +275,9 @@ export function WorkplaceSidebarControls({
         <p className="px-1 text-[10px] font-semibold uppercase tracking-wide text-sidebar-muted">
           Local de atendimento
         </p>
+        <p className="px-1 text-[10px] leading-snug text-sidebar-muted">
+          Só para agendar consultas. Pacientes são visão global entre médicos.
+        </p>
         <div data-workplace-anchor="side-org" className="relative z-30" title={selectedOrg?.name}>
           <span className="sr-only">Organização</span>
           <SoftSelect

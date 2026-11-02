@@ -1,11 +1,37 @@
-import { apiFetch } from "./client";
+import { useAuthStore } from "@/stores/auth-store";
+import { ApiError } from "./client";
 import type { AuthTokensResponse, MessageResponse } from "./types";
+import { apiFetch } from "./client";
 
-export function login(email: string, password: string) {
-  return apiFetch<AuthTokensResponse>("/api/v1/auth/login", {
+async function parseJson<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as {
+      detail?: string;
+      message?: string;
+      error?: string;
+      code?: string;
+      details?: string[];
+    };
+    throw new ApiError(
+      data.detail || data.message || data.error || `Erro ${response.status}`,
+      response.status,
+      data,
+    );
+  }
+  return (await response.json()) as T;
+}
+
+/** Login via BFF — refresh vai para cookie HttpOnly. */
+export async function login(email: string, password: string) {
+  const response = await fetch("/api/auth/login", {
     method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email: email.trim(), password }),
   });
+  const data = await parseJson<AuthTokensResponse>(response);
+  useAuthStore.getState().setSessionFromResponse(data);
+  return data;
 }
 
 export function forgotPassword(email: string) {
@@ -33,7 +59,7 @@ export function resetPassword(email: string, code: string, newPassword: string) 
   });
 }
 
-export function registerPhysician(input: {
+export async function registerPhysician(input: {
   fullName: string;
   cpf: string;
   email: string;
@@ -49,8 +75,10 @@ export function registerPhysician(input: {
     params.set("registrationInviteToken", input.registrationInviteToken.trim());
   }
   const qs = params.toString();
-  return apiFetch<AuthTokensResponse>(`/api/v1/auth/register${qs ? `?${qs}` : ""}`, {
+  const response = await fetch(`/api/auth/register${qs ? `?${qs}` : ""}`, {
     method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       role: "PHYSICIAN",
       fullName: input.fullName.trim(),
@@ -63,12 +91,21 @@ export function registerPhysician(input: {
       specialty: input.specialty.trim(),
     }),
   });
+  const data = await parseJson<AuthTokensResponse>(response);
+  useAuthStore.getState().setSessionFromResponse(data);
+  return data;
 }
 
 export async function logout() {
+  const access = useAuthStore.getState().session?.accessToken;
   try {
-    await apiFetch("/api/v1/auth/logout", { method: "POST" });
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: access ? { Authorization: `Bearer ${access}` } : {},
+    });
   } catch {
     /* limpa sessão local mesmo se a API falhar */
   }
+  useAuthStore.getState().clearSession();
 }

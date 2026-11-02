@@ -52,7 +52,11 @@ import {
   getPatientAnalytics,
   type AnalyticsFieldMeta,
 } from "@/lib/api/patients";
-import { daysAgoKeyFortaleza, todayKeyFortaleza } from "@/lib/fortaleza-date";
+import {
+  daysAgoKeyFortaleza,
+  formatDateKeyPt,
+  todayKeyFortaleza,
+} from "@/lib/fortaleza-date";
 import { useAuthStore } from "@/stores/auth-store";
 
 type Period = "7" | "30" | "90" | "custom";
@@ -63,9 +67,41 @@ function initialTab(raw: string | null): Tab {
   return "panorama";
 }
 
-const CHART_COLORS = ["#0B4F56", "#1A9B86", "#B53A3D", "#C9852A", "#6B7C80"];
+/** Cores bem distintas (evitar dois teals seguidos — legenda ilegível). */
+const CHART_COLORS = ["#0B4F56", "#B53A3D", "#C9852A", "#2F6FED", "#6B7C80"];
 const GRID = "#e3e7ee";
 const AXIS_TICK = { fontSize: 10, fill: "#6B7C80" } as const;
+
+/** Dias civis inclusivos yyyy-mm-dd (UTC calendar step — sem drift de fuso). */
+function eachDateKey(fromKey: string, toKey: string): string[] {
+  const parse = (key: string) => {
+    const m = key.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    return {
+      y: Number(m[1]),
+      mo: Number(m[2]),
+      d: Number(m[3]),
+    };
+  };
+  const a = parse(fromKey);
+  const b = parse(toKey);
+  if (!a || !b) return [];
+  const out: string[] = [];
+  let t = Date.UTC(a.y, a.mo - 1, a.d);
+  const end = Date.UTC(b.y, b.mo - 1, b.d);
+  while (t <= end && out.length < 400) {
+    const dt = new Date(t);
+    out.push(
+      `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`,
+    );
+    t += 24 * 60 * 60 * 1000;
+  }
+  return out;
+}
+
+function formatChartTick(value: string) {
+  return formatDateKeyPt(String(value));
+}
 
 const EVENT_FREQ_OPTIONS = [
   {
@@ -203,7 +239,7 @@ function AnalysisPageContent() {
 
   const chartSeries = useMemo(() => {
     if (!data) return [];
-    const byDate = new Map<string, Record<string, number | string>>();
+    const byDate = new Map<string, Record<string, number | string | null>>();
     for (const point of data.series) {
       if (!activeFieldCodes.includes(point.fieldCode)) continue;
       if (point.valueNumber == null) continue;
@@ -211,10 +247,25 @@ function AnalysisPageContent() {
       row[point.fieldCode] = point.valueNumber;
       byDate.set(point.at, row);
     }
-    return Array.from(byDate.values()).sort((a, b) =>
-      String(a.date).localeCompare(String(b.date)),
-    );
-  }, [data, activeFieldCodes]);
+    // Calendário denso no período: eixo X proporcional + nulls explícitos por série
+    // (Recharts sem connectNulls quebrava a linha quando outra série tinha ponto no dia).
+    const keys = eachDateKey(from, to);
+    if (!keys.length) {
+      return Array.from(byDate.values()).sort((a, b) =>
+        String(a.date).localeCompare(String(b.date)),
+      );
+    }
+    return keys.map((date) => {
+      const row: Record<string, number | string | null> = {
+        ...(byDate.get(date) ?? { date }),
+        date,
+      };
+      for (const code of activeFieldCodes) {
+        if (row[code] == null) row[code] = null;
+      }
+      return row;
+    });
+  }, [data, activeFieldCodes, from, to]);
 
   const diaryInsights = useMemo(() => {
     return lineFields
@@ -809,6 +860,7 @@ function AnalysisPageContent() {
                           <XAxis
                             dataKey="date"
                             tick={AXIS_TICK}
+                            tickFormatter={formatChartTick}
                             interval="preserveStartEnd"
                             minTickGap={28}
                           />
@@ -817,16 +869,18 @@ function AnalysisPageContent() {
                             tick={AXIS_TICK}
                             width={36}
                           />
-                          <Tooltip />
+                          <Tooltip labelFormatter={(v) => formatChartTick(String(v))} />
                           {lineFields.map((f, i) => (
                             <Line
                               key={f.fieldCode}
-                              type="monotone"
+                              type="linear"
                               dataKey={f.fieldCode}
                               name={fieldSeriesLabel(f)}
                               stroke={CHART_COLORS[i % CHART_COLORS.length]}
                               strokeWidth={2}
-                              dot={{ r: 2 }}
+                              dot={{ r: 3 }}
+                              connectNulls
+                              isAnimationActive={false}
                             />
                           ))}
                         </LineChart>
@@ -854,6 +908,7 @@ function AnalysisPageContent() {
                           <XAxis
                             dataKey="date"
                             tick={AXIS_TICK}
+                            tickFormatter={formatChartTick}
                             interval="preserveStartEnd"
                             minTickGap={28}
                           />
@@ -862,16 +917,18 @@ function AnalysisPageContent() {
                             tick={AXIS_TICK}
                             width={32}
                           />
-                          <Tooltip />
+                          <Tooltip labelFormatter={(v) => formatChartTick(String(v))} />
                           {lineFields.map((f, i) => (
                             <Line
                               key={f.fieldCode}
-                              type="monotone"
+                              type="linear"
                               dataKey={f.fieldCode}
                               name={fieldSeriesLabel(f)}
                               stroke={CHART_COLORS[i % CHART_COLORS.length]}
                               strokeWidth={2}
-                              dot={{ r: 2 }}
+                              dot={{ r: 3 }}
+                              connectNulls
+                              isAnimationActive={false}
                             />
                           ))}
                         </LineChart>
@@ -1260,6 +1317,7 @@ function AnalysisPageContent() {
                           <XAxis
                             dataKey="date"
                             tick={AXIS_TICK}
+                            tickFormatter={formatChartTick}
                             interval="preserveStartEnd"
                             minTickGap={28}
                           />
@@ -1268,23 +1326,25 @@ function AnalysisPageContent() {
                             tick={AXIS_TICK}
                             width={36}
                           />
-                          <Tooltip />
+                          <Tooltip labelFormatter={(v) => formatChartTick(String(v))} />
                           <Legend wrapperStyle={{ fontSize: 12 }} />
                           {compareFieldMetas.map((f, i) => (
                             <Line
                               key={f.fieldCode}
-                              type="monotone"
+                              type="linear"
                               dataKey={f.fieldCode}
                               name={fieldSeriesLabel(f)}
                               stroke={CHART_COLORS[i % CHART_COLORS.length]}
                               strokeWidth={2}
-                              dot={{ r: 2 }}
+                              dot={{ r: 3 }}
+                              connectNulls
+                              isAnimationActive={false}
                             />
                           ))}
                           {compareMedMetas.map((m, i) => (
                             <Line
                               key={m.medicationId}
-                              type="monotone"
+                              type="linear"
                               dataKey={`med_${m.medicationId}`}
                               name={`${m.name} (conforme)`}
                               stroke={
@@ -1293,6 +1353,8 @@ function AnalysisPageContent() {
                               strokeDasharray="4 4"
                               strokeWidth={2}
                               dot={false}
+                              connectNulls
+                              isAnimationActive={false}
                             />
                           ))}
                           {showTimeline

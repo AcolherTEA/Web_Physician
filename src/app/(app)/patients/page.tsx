@@ -167,7 +167,7 @@ function PatientsContent() {
       <PageHeader
         title="Pacientes"
         display
-        subtitle="Gerencie seus pacientes e acompanhe os cadastros"
+        subtitle="Visão global: qualquer médico da plataforma vê todos os pacientes — não há vínculo por organização ou unidade"
         actions={
           <Link href="/patients/new">
             <Button type="button">
