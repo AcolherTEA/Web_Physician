@@ -70,6 +70,7 @@ export default function NewPatientPage() {
   const [emergencyContactName, setEmergencyContactName] = useState("");
   const [emergencyContactPhone, setEmergencyContactPhone] = useState("");
   const [emergencyContactRelation, setEmergencyContactRelation] = useState("");
+  const [emergencyContactEmail, setEmergencyContactEmail] = useState("");
 
   const [diagnosisConfirmed, setDiagnosisConfirmed] = useState(false);
   const [diagnosisDate, setDiagnosisDate] = useState("");
@@ -176,6 +177,7 @@ export default function NewPatientPage() {
         emergencyContactName: trimOrOmit(emergencyContactName),
         emergencyContactPhone: trimOrOmit(emergencyContactPhone),
         emergencyContactRelation: trimOrOmit(emergencyContactRelation),
+        emergencyContactEmail: trimOrOmit(emergencyContactEmail),
         notes: trimOrOmit(notes),
         caregiverEmail: email,
         clinicalProfile: {
@@ -337,6 +339,13 @@ export default function NewPatientPage() {
               value={emergencyContactPhone}
               onChange={(e) => setEmergencyContactPhone(e.target.value)}
               placeholder="Somente números ou com máscara"
+            />
+            <Field
+              label="E-mail de emergência"
+              type="email"
+              value={emergencyContactEmail}
+              onChange={(e) => setEmergencyContactEmail(e.target.value)}
+              placeholder="aviso@exemplo.com"
             />
             <div className="sm:col-span-2">
               <Field

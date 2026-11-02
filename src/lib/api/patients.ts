@@ -49,6 +49,7 @@ export type PatientDetail = PatientSummary & {
   emergencyContactName?: string | null;
   emergencyContactPhone?: string | null;
   emergencyContactRelation?: string | null;
+  emergencyContactEmail?: string | null;
   notes?: string | null;
   clinicalProfile?: ClinicalProfile | null;
   clinicalTraits?: ClinicalTrait[];
@@ -80,6 +81,7 @@ export type UpdatePatientBody = {
   emergencyContactName: string;
   emergencyContactPhone: string;
   emergencyContactRelation?: string | null;
+  emergencyContactEmail?: string | null;
   notes?: string | null;
   clinicalProfile: {
     diagnosisConfirmed: boolean;

@@ -48,6 +48,7 @@ function buildUpdateBody(
     emergencyContactName: string;
     emergencyContactPhone: string;
     emergencyContactRelation: string;
+    emergencyContactEmail: string;
   },
 ): UpdatePatientBody {
   const profile = patient.clinicalProfile;
@@ -59,6 +60,7 @@ function buildUpdateBody(
     emergencyContactName: demographics.emergencyContactName.trim() || "A definir",
     emergencyContactPhone: demographics.emergencyContactPhone.trim() || "00000000000",
     emergencyContactRelation: demographics.emergencyContactRelation.trim() || undefined,
+    emergencyContactEmail: demographics.emergencyContactEmail.trim() || undefined,
     notes: patient.notes ?? undefined,
     clinicalProfile: {
       diagnosisConfirmed: profile?.diagnosisConfirmed ?? false,
@@ -103,6 +105,9 @@ function EditPatientModalForm({ patient, onClose }: { patient: PatientDetail; on
   const [emergencyContactRelation, setEmergencyContactRelation] = useState(
     patient.emergencyContactRelation?.trim() || "",
   );
+  const [emergencyContactEmail, setEmergencyContactEmail] = useState(
+    patient.emergencyContactEmail?.trim() || "",
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -130,6 +135,7 @@ function EditPatientModalForm({ patient, onClose }: { patient: PatientDetail; on
           emergencyContactName,
           emergencyContactPhone,
           emergencyContactRelation,
+          emergencyContactEmail,
         }),
       ),
     onSuccess: async () => {
@@ -234,6 +240,13 @@ function EditPatientModalForm({ patient, onClose }: { patient: PatientDetail; on
                 inputMode="tel"
               />
             </div>
+            <Field
+              label="E-mail de emergência"
+              type="email"
+              value={emergencyContactEmail}
+              onChange={(e) => setEmergencyContactEmail(e.target.value)}
+              placeholder="aviso@exemplo.com"
+            />
             <Field
               label="Parentesco / relação"
               value={emergencyContactRelation}

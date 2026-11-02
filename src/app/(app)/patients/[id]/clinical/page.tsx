@@ -183,6 +183,7 @@ function PatientClinicalForm({
         emergencyContactName: cleanPlaceholder(patient.emergencyContactName) || "A definir",
         emergencyContactPhone: cleanPlaceholder(patient.emergencyContactPhone) || "00000000000",
         emergencyContactRelation: patient.emergencyContactRelation || undefined,
+        emergencyContactEmail: patient.emergencyContactEmail || undefined,
         notes: notes.trim() || undefined,
         clinicalProfile: {
           diagnosisConfirmed,
