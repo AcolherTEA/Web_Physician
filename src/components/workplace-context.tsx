@@ -173,7 +173,7 @@ export function WorkplaceTopBar({ collapseProgress }: { collapseProgress: number
       aria-hidden={!interactive}
     >
       <div
-        className="flex h-[78px] flex-col gap-3 px-4 pt-3 sm:flex-row sm:items-end sm:gap-4 sm:px-6"
+        className="flex h-[78px] flex-row items-end gap-3 px-4 pt-3 sm:gap-4 sm:px-6"
         style={fadeStyle}
       >
         <label className="min-w-0 flex-1 space-y-1">
@@ -209,7 +209,10 @@ export function WorkplaceTopBar({ collapseProgress }: { collapseProgress: number
               options={siteOptions}
               disabled={sitesForOrg.length === 0}
               placeholder="Sem unidades ativas"
-              onChange={(siteId) => setContext(organizationId, siteId || null)}
+              onChange={(siteId) => {
+                if (!siteId || siteId === careSiteId) return;
+                setContext(organizationId, siteId);
+              }}
             />
           </div>
         </label>
@@ -298,7 +301,10 @@ export function WorkplaceSidebarControls({
             options={siteOptions}
             disabled={sitesForOrg.length === 0}
             placeholder="Sem unidades"
-            onChange={(siteId) => setContext(organizationId, siteId || null)}
+            onChange={(siteId) => {
+              if (!siteId || siteId === careSiteId) return;
+              setContext(organizationId, siteId);
+            }}
           />
         </div>
       </div>

@@ -1,5 +1,6 @@
 import { apiFetch, apiFetchRaw } from "./client";
 import { appendPageParams, type PageResponse } from "./pagination";
+import type { DiaryFill } from "./patients";
 
 export type Medication = {
   id: string;
@@ -44,6 +45,7 @@ export type PatientInsights = {
     pendingOrLate: number;
     completionRate: number;
   };
+  diaryFill: DiaryFill;
   byOutcome: Array<{
     outcomeCode: string;
     outcomeName: string;
@@ -59,7 +61,10 @@ export type PatientInsights = {
     different: number;
     adhoc: number;
   };
-  crisisCount: number;
+  /** Ciclos ADHOC CRISIS no diário. */
+  crisisDiaryCount: number;
+  /** Alertas “alertar rede”. */
+  crisisAlertCount: number;
   intercurrenceCount: number;
 };
 
@@ -70,7 +75,8 @@ export type AttentionItem = {
   profileStatus: string;
   reasons: string[];
   lateDiaryCount: number;
-  crisisCount7d: number;
+  crisisDiaryCount7d: number;
+  crisisAlertCount7d: number;
   skippedMeds7d: number;
 };
 

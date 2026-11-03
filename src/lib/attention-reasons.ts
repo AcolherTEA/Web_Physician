@@ -18,29 +18,57 @@ function plural(n: number, one: string, many: string) {
 }
 
 const REASONS: Record<string, AttentionReason> = {
+  CRISIS_DIARY: {
+    rank: 0,
+    icon: Siren,
+    variant: "crisis",
+    path: "/analysis",
+    label: (i) => plural(i.crisisDiaryCount7d, "crise no diário", "crises no diário"),
+  },
+  CRISIS_ALERT: {
+    rank: 1,
+    icon: Siren,
+    variant: "crisis",
+    path: "/analysis",
+    label: (i) => plural(i.crisisAlertCount7d, "alerta à rede", "alertas à rede"),
+  },
+  /** Compat: APIs antigas só enviavam CRISIS (alertas). Preferir DIARY/ALERT quando existirem. */
   CRISIS: {
     rank: 0,
     icon: Siren,
     variant: "crisis",
     path: "/analysis",
-    label: (i) => plural(i.crisisCount7d, "crise", "crises"),
+    label: (i) => {
+      const diary = i.crisisDiaryCount7d ?? 0;
+      const alerts = i.crisisAlertCount7d ?? 0;
+      if (diary > 0 && alerts > 0) {
+        return `${plural(diary, "crise no diário", "crises no diário")} · ${plural(
+          alerts,
+          "alerta",
+          "alertas",
+        )}`;
+      }
+      if (diary > 0) return plural(diary, "crise no diário", "crises no diário");
+      if (alerts > 0) return plural(alerts, "alerta à rede", "alertas à rede");
+      return "Crise";
+    },
   },
   LOW_ADHERENCE: {
-    rank: 1,
+    rank: 2,
     icon: Pill,
     variant: "late",
     path: "/medications",
     label: (i) => plural(i.skippedMeds7d, "dose pulada", "doses puladas"),
   },
   LATE_DIARY: {
-    rank: 2,
+    rank: 3,
     icon: ClockAlert,
     variant: "pending",
     path: "/history",
     label: (i) => plural(i.lateDiaryCount, "registro atrasado", "registros atrasados"),
   },
   PENDING_CAREGIVER: {
-    rank: 3,
+    rank: 4,
     icon: UserRoundPlus,
     variant: "muted",
     path: "",
@@ -50,7 +78,10 @@ const REASONS: Record<string, AttentionReason> = {
 
 /** Motivos de atenção do paciente (API /attention, últimos 7 dias), do mais ao menos grave. */
 export function attentionReasons(item: AttentionItem): AttentionReason[] {
-  return item.reasons
+  const codes = item.reasons;
+  const hasSplit = codes.includes("CRISIS_DIARY") || codes.includes("CRISIS_ALERT");
+  return codes
+    .filter((code) => !(hasSplit && code === "CRISIS"))
     .map((code) => REASONS[code])
     .filter((r): r is AttentionReason => !!r)
     .sort((a, b) => a.rank - b.rank);

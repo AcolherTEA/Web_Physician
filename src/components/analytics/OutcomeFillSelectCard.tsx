@@ -14,6 +14,7 @@ import {
 } from "@/lib/api/clinical";
 import { ApiError, friendlyError } from "@/lib/api/client";
 import type { PatientAnalytics } from "@/lib/api/patients";
+import { diaryFillBadge, diaryFillLabelWithLate } from "@/lib/display-status";
 import type { DistributionSlice } from "@/lib/distribution";
 
 const FILLED = "#9747FF";
@@ -32,25 +33,6 @@ type DayRow = {
 
 function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`;
-}
-
-function fillLabel(status: string, late: boolean) {
-  const base =
-    status === "COMPLETE"
-      ? "Completo"
-      : status === "PARTIAL"
-        ? "Parcial"
-        : status === "PENDING"
-          ? "Não preenchido"
-          : status || "Não preenchido";
-  return late ? `${base} · atrasado` : base;
-}
-
-function fillVariant(status: string, late: boolean): "success" | "pending" | "crisis" | "muted" {
-  if (late) return "crisis";
-  if (status === "COMPLETE") return "success";
-  if (status === "PARTIAL") return "pending";
-  return "muted";
 }
 
 function isFilled(status: string) {
@@ -204,8 +186,8 @@ function OutcomeFillInteractive({
                       <p className="text-xs text-muted">até {day.periodEnd}</p>
                     ) : null}
                   </div>
-                  <Badge variant={fillVariant(day.status, day.late)}>
-                    {fillLabel(day.status, day.late)}
+                  <Badge variant={diaryFillBadge(day.status, day.late)}>
+                    {diaryFillLabelWithLate(day.status, day.late)}
                   </Badge>
                 </li>
               ))}
@@ -320,7 +302,19 @@ export function OutcomeFillSelectCard({
               Desfechos acompanhados para ver preenchimento esperado.
             </EmptyState>
           ) : continuityQuery.error ? (
-            <EmptyState>{friendlyError(continuityQuery.error)}</EmptyState>
+            <div
+              role="alert"
+              className="rounded-2xl border border-danger/25 bg-danger-soft/55 px-4 py-3 text-center text-sm font-medium text-danger"
+            >
+              <p>{friendlyError(continuityQuery.error)}</p>
+              <button
+                type="button"
+                className="mt-2 text-sm font-semibold text-primary underline-offset-2 hover:underline"
+                onClick={() => void continuityQuery.refetch()}
+              >
+                Tentar de novo
+              </button>
+            </div>
           ) : days.length === 0 ? (
             <EmptyState>Sem slots esperados para {selectedName} neste intervalo.</EmptyState>
           ) : (

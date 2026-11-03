@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { OutcomeFillSelectCard } from "@/components/analytics/OutcomeFillSelectCard";
 import { Pie3D } from "@/components/analytics/Pie3D";
 import { Badge, EmptyState, SectionCard } from "@/components/ui";
+import { fillRate } from "@/lib/analytics-insights";
 import type { OutcomeCatalogItem } from "@/lib/api/clinical";
 import type { PatientAnalytics } from "@/lib/api/patients";
 import {
@@ -113,6 +114,7 @@ export function DistributionPanorama({
 }) {
   const outcomes = useMemo(() => buildOutcomeDistributions(data, catalog), [data, catalog]);
   const fill = useMemo(() => diaryFillSummary(data.frequency), [data.frequency]);
+  const filledRate = fillRate(data.diaryFill);
   const adherence = useMemo(() => adherenceSlices(data.medications), [data.medications]);
   const doses = adherence.reduce((s, x) => s + x.value, 0);
   const [expandedCodes, setExpandedCodes] = useState<Set<string>>(() => new Set());
@@ -134,11 +136,18 @@ export function DistributionPanorama({
           description={`${plural(fill.total, "ciclo", "ciclos")} no período`}
         >
           <Pie3D slices={fill.slices} ariaLabel="Ciclos do diário completos e parciais" />
-          {fill.total > 0 ? (
+          {fill.total > 0 || filledRate != null ? (
             <div className="mt-3 flex flex-wrap gap-2">
-              <Badge variant={fill.latePct >= 20 ? "late" : "muted"}>
-                {plural(fill.late, "atrasado", "atrasados")} ({fill.latePct}%)
-              </Badge>
+              {filledRate != null ? (
+                <Badge variant={filledRate < 80 ? "late" : "muted"}>
+                  {data.diaryFill.filled} de {data.diaryFill.expected} esperados ({filledRate}%)
+                </Badge>
+              ) : null}
+              {fill.total > 0 ? (
+                <Badge variant={fill.latePct >= 20 ? "late" : "muted"}>
+                  {plural(fill.late, "atrasado", "atrasados")} ({fill.latePct}%)
+                </Badge>
+              ) : null}
             </div>
           ) : null}
         </SectionCard>

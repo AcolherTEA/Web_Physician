@@ -20,14 +20,13 @@ import {
 import { ChartPanel } from "@/components/analytics/ChartPanel";
 import { DistributionPanorama } from "@/components/analytics/DistributionPanorama";
 import { SoftDateField } from "@/components/soft-date-field";
-import { PageSkeleton, Skeleton, SkeletonCard } from "@/components/skeleton";
+import { PageSkeleton, QueryErrorState, Skeleton, SkeletonCard } from "@/components/skeleton";
 import {
   Button,
   ChartBox,
   ChartLegend,
   ChipSelect,
   EmptyState,
-  ErrorText,
   MetricCard,
   SectionCard,
   SegmentedControl,
@@ -38,6 +37,7 @@ import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
 import {
   beforeAfterMean,
   fieldSeriesLabel,
+  fillRate,
   rateInsight,
   trendInsight,
 } from "@/lib/analytics-insights";
@@ -52,6 +52,8 @@ import {
   getPatientAnalytics,
   type AnalyticsFieldMeta,
 } from "@/lib/api/patients";
+import { higherIsBetter } from "@/lib/distribution";
+import { daysAgoKeyFortaleza, todayKeyFortaleza } from "@/lib/fortaleza-date";
 import { useAuthStore } from "@/stores/auth-store";
 
 type Period = "7" | "30" | "90" | "custom";
@@ -66,14 +68,29 @@ const CHART_COLORS = ["#0B4F56", "#1A9B86", "#B53A3D", "#C9852A", "#6B7C80"];
 const GRID = "#e3e7ee";
 const AXIS_TICK = { fontSize: 10, fill: "#6B7C80" } as const;
 
+const EVENT_FREQ_OPTIONS = [
+  {
+    id: "CRISIS",
+    label: "Crise",
+    dataKey: "freq_CRISIS",
+    color: "#B53A3D",
+  },
+  {
+    id: "INTERCURRENCE",
+    label: "Intercorrência",
+    dataKey: "freq_INTERCURRENCE",
+    color: "#C9852A",
+  },
+] as const;
+
+type EventFreqCode = (typeof EVENT_FREQ_OPTIONS)[number]["id"];
+
 function daysAgoIso(days: number) {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d.toISOString().slice(0, 10);
+  return daysAgoKeyFortaleza(days);
 }
 
 function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+  return todayKeyFortaleza();
 }
 
 function kindLabel(kind: string) {
@@ -98,6 +115,7 @@ function AnalysisPageContent() {
   const [selectedMeds, setSelectedMeds] = useState<string[] | null>(null);
   const [compareFields, setCompareFields] = useState<string[] | null>(null);
   const [compareMeds, setCompareMeds] = useState<string[] | null>(null);
+  const [compareEvents, setCompareEvents] = useState<string[] | null>(null);
   const [showTimeline, setShowTimeline] = useState(true);
 
   const from = period === "custom" ? customFrom : daysAgoIso(Number(period));
@@ -166,6 +184,20 @@ function AnalysisPageContent() {
     compareMeds ??
     (data?.medications ?? []).slice(0, 2).map((m) => m.medicationId);
 
+  const availableEventCodes = useMemo(() => {
+    const present = new Set<EventFreqCode>();
+    for (const f of data?.frequency ?? []) {
+      if (f.outcomeCode !== "CRISIS" && f.outcomeCode !== "INTERCURRENCE") {
+        continue;
+      }
+      if (f.complete + f.partial <= 0) continue;
+      present.add(f.outcomeCode);
+    }
+    return EVENT_FREQ_OPTIONS.map((o) => o.id).filter((id) => present.has(id));
+  }, [data?.frequency]);
+
+  const compareEventCodes = compareEvents ?? availableEventCodes;
+
   const lineFields: AnalyticsFieldMeta[] = fieldOptions.filter((f) =>
     activeFieldCodes.includes(f.fieldCode),
   );
@@ -191,7 +223,7 @@ function AnalysisPageContent() {
         const pts = (data?.series ?? [])
           .filter((p) => p.fieldCode === f.fieldCode && p.valueNumber != null)
           .map((p) => ({ at: p.at, value: p.valueNumber as number }));
-        return trendInsight(fieldSeriesLabel(f), pts);
+        return trendInsight(fieldSeriesLabel(f), pts, higherIsBetter(f.fieldCode));
       })
       .filter(Boolean) as Array<{ text: string; tone: "up" | "down" | "flat" }>;
   }, [data, lineFields]);
@@ -229,12 +261,13 @@ function AnalysisPageContent() {
       },
       { c: 0, p: 0, l: 0 },
     );
-    const den = total.c + total.p + total.l;
+    const cycles = total.c + total.p;
     return [
-      rateInsight("Completos", total.c, den),
-      rateInsight("Atrasados", total.l, den),
+      data ? rateInsight("Preenchido", data.diaryFill.filled, data.diaryFill.expected) : null,
+      rateInsight("Completos", total.c, cycles),
+      rateInsight("Atrasados", total.l, cycles),
     ].filter(Boolean) as Array<{ text: string; tone: "flat" }>;
-  }, [freqChart]);
+  }, [freqChart, data]);
 
   const medChart = useMemo(() => {
     if (!data) return [];
@@ -320,6 +353,41 @@ function AnalysisPageContent() {
     );
   }, [data, compareFieldCodes, compareMedIds]);
 
+  const eventFreqChart = useMemo(() => {
+    if (!data || !compareEventCodes.length) return [];
+    const byDate = new Map<string, Record<string, number | string>>();
+    for (const f of data.frequency) {
+      if (!compareEventCodes.includes(f.outcomeCode)) continue;
+      const key = `freq_${f.outcomeCode}`;
+      const row = byDate.get(f.date) ?? { date: f.date };
+      row[key] = (Number(row[key] ?? 0) || 0) + f.complete + f.partial;
+      byDate.set(f.date, row);
+    }
+    for (const row of byDate.values()) {
+      for (const code of compareEventCodes) {
+        const key = `freq_${code}`;
+        if (row[key] == null) row[key] = 0;
+      }
+    }
+    return Array.from(byDate.values()).sort((a, b) =>
+      String(a.date).localeCompare(String(b.date)),
+    );
+  }, [data, compareEventCodes]);
+
+  const eventFreqSummaries = useMemo(() => {
+    return EVENT_FREQ_OPTIONS.filter((meta) =>
+      compareEventCodes.includes(meta.id),
+    ).map((meta) => {
+      const total = (data?.frequency ?? [])
+        .filter((f) => f.outcomeCode === meta.id)
+        .reduce((sum, f) => sum + f.complete + f.partial, 0);
+      return {
+        key: `freq-${meta.id}`,
+        text: `${meta.label}: ${total} no período`,
+      };
+    });
+  }, [compareEventCodes, data?.frequency]);
+
   const compareSummaries = useMemo(() => {
     const meds = medsQuery.data ?? [];
     const results: Array<{
@@ -339,12 +407,12 @@ function AnalysisPageContent() {
         if (!med || !cut || cut < from || cut > to) continue;
         const ba = beforeAfterMean(pts, cut);
         if (!ba) continue;
-        const tone =
-          ba.deltaPct > 2 ? "up" : ba.deltaPct < -2 ? "down" : "flat";
+        const changed = Math.abs(ba.deltaPct) > 2;
+        const improved = ba.deltaPct > 0 === higherIsBetter(fieldCode);
         results.push({
           key: `${fieldCode}-${medId}`,
-          text: `Após ${med.name}: ${fieldSeriesLabel(meta)} ${ba.before} → ${ba.after} (${ba.deltaPct > 0 ? "+" : ""}${ba.deltaPct}%)`,
-          tone,
+          text: `Após ${med.name}: ${fieldSeriesLabel(meta)} ${ba.before} → ${ba.after} (${ba.deltaPct > 0 ? "+" : ""}${ba.deltaPct}%)${changed ? ` · ${improved ? "melhorou" : "piorou"}` : ""}`,
+          tone: !changed ? "flat" : improved ? "up" : "down",
         });
       }
     }
@@ -365,6 +433,9 @@ function AnalysisPageContent() {
   );
   const compareMedMetas = (data?.medications ?? []).filter((m) =>
     compareMedIds.includes(m.medicationId),
+  );
+  const compareEventMetas = EVENT_FREQ_OPTIONS.filter((o) =>
+    compareEventCodes.includes(o.id),
   );
 
   const adminRows = useMemo(() => {
@@ -393,7 +464,7 @@ function AnalysisPageContent() {
           { value: "7", label: "7d" },
           { value: "30", label: "30d" },
           { value: "90", label: "90d" },
-          { value: "custom", label: "Custom" },
+          { value: "custom", label: "Personalizado" },
         ]}
       />
       {period === "custom" ? (
@@ -426,9 +497,9 @@ function AnalysisPageContent() {
 
   const insightMedChart = insights
     ? [
-        { name: "Conforme", value: insights.medicationAdherence.asPlanned },
+        { name: "Conforme prescrito", value: insights.medicationAdherence.asPlanned },
         { name: "Pulada", value: insights.medicationAdherence.skipped },
-        { name: "Diferente", value: insights.medicationAdherence.different },
+        { name: "Dose diferente", value: insights.medicationAdherence.different },
         { name: "Avulsa", value: insights.medicationAdherence.adhoc },
       ]
     : [];
@@ -479,34 +550,51 @@ function AnalysisPageContent() {
       <div key={tab} className="panel-fade-in space-y-5">
         {tab === "insights" ? (
           <>
-            <ErrorText>
-              {insightsQuery.error
-                ? friendlyError(insightsQuery.error)
-                : null}
-            </ErrorText>
+            {insightsQuery.error ? (
+              <QueryErrorState
+                message={friendlyError(insightsQuery.error)}
+                onRetry={() => void insightsQuery.refetch()}
+              />
+            ) : null}
             {insightsQuery.isLoading ? (
               <p className="text-sm text-muted">Calculando indicadores…</p>
             ) : !insights ? (
               <EmptyState>Sem dados de insights.</EmptyState>
             ) : (
               <div className="space-y-5 print:space-y-4">
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                   <MetricCard
-                    label="Conclusão do diário"
-                    value={`${Math.round(insights.diary.completionRate * 100)}%`}
+                    label="Preenchimento"
+                    value={
+                      fillRate(insights.diaryFill) != null
+                        ? `${fillRate(insights.diaryFill)}%`
+                        : "—"
+                    }
+                    hint={
+                      insights.diaryFill.expected > 0
+                        ? `${insights.diaryFill.filled} de ${insights.diaryFill.expected} esperados`
+                        : "nada esperado no período"
+                    }
                   />
                   <MetricCard
                     label="Completos"
-                    value={insights.diary.complete}
+                    value={`${Math.round(insights.diary.completionRate * 100)}%`}
+                    hint={`${insights.diary.complete} de ${insights.diary.complete + insights.diary.partial} registros`}
                   />
                   <MetricCard
-                    label="Crises"
-                    value={insights.crisisCount}
-                    tone={insights.crisisCount > 0 ? "danger" : "default"}
+                    label="Crises no diário"
+                    value={insights.crisisDiaryCount}
+                    tone={insights.crisisDiaryCount > 0 ? "danger" : "default"}
+                  />
+                  <MetricCard
+                    label="Alertas à rede"
+                    value={insights.crisisAlertCount}
+                    tone={insights.crisisAlertCount > 0 ? "danger" : "default"}
                   />
                   <MetricCard
                     label="Intercorrências"
                     value={insights.intercurrenceCount}
+                    tone={insights.intercurrenceCount > 0 ? "danger" : "default"}
                   />
                 </div>
 
@@ -578,9 +666,12 @@ function AnalysisPageContent() {
           </>
         ) : (
           <>
-            <ErrorText>
-              {query.error ? friendlyError(query.error) : null}
-            </ErrorText>
+            {query.error ? (
+              <QueryErrorState
+                message={friendlyError(query.error)}
+                onRetry={() => void query.refetch()}
+              />
+            ) : null}
             {query.isLoading ? (
               <div className="space-y-4" role="status" aria-label="Carregando séries">
                 <Skeleton className="h-8 w-48" />
@@ -777,7 +868,7 @@ function AnalysisPageContent() {
 
                 <ChartPanel
                   title="Frequência de preenchimento"
-                  description="Ciclos completos, parciais e atrasados por dia."
+                  description="Ciclos completos e parciais por dia; em vermelho, quantos deles foram preenchidos com atraso."
                   insights={freqInsights}
                   detailChart={
                     freqChart.length === 0 ? (
@@ -806,21 +897,24 @@ function AnalysisPageContent() {
                           <Legend wrapperStyle={{ fontSize: 12 }} />
                           <Bar
                             dataKey="completo"
+                            name="Completos"
                             fill="#0B4F56"
                             radius={4}
                             stackId="a"
                           />
                           <Bar
                             dataKey="parcial"
+                            name="Parciais"
                             fill="#6B7C80"
                             radius={4}
                             stackId="a"
                           />
                           <Bar
                             dataKey="atrasado"
+                            name="Atrasados"
                             fill="#B53A3D"
                             radius={4}
-                            stackId="a"
+                            stackId="late"
                           />
                         </BarChart>
                       </ChartBox>
@@ -853,21 +947,24 @@ function AnalysisPageContent() {
                         <Legend wrapperStyle={{ fontSize: 12 }} />
                         <Bar
                           dataKey="completo"
+                          name="Completos"
                           fill="#0B4F56"
                           radius={4}
                           stackId="a"
                         />
                         <Bar
                           dataKey="parcial"
+                          name="Parciais"
                           fill="#6B7C80"
                           radius={4}
                           stackId="a"
                         />
                         <Bar
                           dataKey="atrasado"
+                          name="Atrasados"
                           fill="#B53A3D"
                           radius={4}
-                          stackId="a"
+                          stackId="late"
                         />
                       </BarChart>
                     </ChartBox>
@@ -1203,6 +1300,78 @@ function AnalysisPageContent() {
                                 ))
                             : null}
                         </LineChart>
+                      </ChartBox>
+                    )}
+                  </SectionCard>
+
+                  <SectionCard
+                    title="Frequência de crises e intercorrências"
+                    description="Contagem diária no diário (sem campos de intensidade)."
+                  >
+                    <div className="mb-4 space-y-3">
+                      <ChipSelect
+                        title="Eventos"
+                        colors={EVENT_FREQ_OPTIONS.map((o) => o.color)}
+                        options={EVENT_FREQ_OPTIONS.map((o) => ({
+                          id: o.id,
+                          label: o.label,
+                        }))}
+                        values={compareEventCodes}
+                        onChange={(next) => setCompareEvents(next)}
+                      />
+                    </div>
+
+                    {eventFreqSummaries.length > 0 ? (
+                      <div className="mb-4 flex flex-wrap gap-2">
+                        {eventFreqSummaries.map((s) => (
+                          <span
+                            key={s.key}
+                            className="rounded-full bg-soft px-2.5 py-1 text-xs font-semibold text-muted"
+                          >
+                            {s.text}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {!compareEventMetas.length || eventFreqChart.length === 0 ? (
+                      <EmptyState>
+                        Selecione crises ou intercorrências com registros no
+                        período.
+                      </EmptyState>
+                    ) : (
+                      <ChartBox heightClass="h-56 sm:h-72 md:h-80">
+                        <BarChart
+                          responsive
+                          data={eventFreqChart}
+                          margin={{ top: 8, right: 8, left: -8, bottom: 4 }}
+                          style={chartFillStyle}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
+                          <XAxis
+                            dataKey="date"
+                            tick={AXIS_TICK}
+                            interval="preserveStartEnd"
+                            minTickGap={28}
+                          />
+                          <YAxis
+                            allowDecimals={false}
+                            tick={AXIS_TICK}
+                            width={36}
+                          />
+                          <Tooltip />
+                          <Legend wrapperStyle={{ fontSize: 12 }} />
+                          {compareEventMetas.map((o) => (
+                            <Bar
+                              key={o.dataKey}
+                              dataKey={o.dataKey}
+                              name={o.label}
+                              fill={o.color}
+                              radius={3}
+                              maxBarSize={28}
+                            />
+                          ))}
+                        </BarChart>
                       </ChartBox>
                     )}
                   </SectionCard>

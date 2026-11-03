@@ -15,13 +15,12 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { PatientEntryModal } from "@/components/patient-entry-modal";
-import { PageSkeleton, Skeleton } from "@/components/skeleton";
+import { PageSkeleton, QueryErrorState, Skeleton } from "@/components/skeleton";
 import type { PatientEntryTarget } from "@/components/patient-entry-modal";
 import {
   Avatar,
   Button,
   EmptyState,
-  ErrorText,
   PageHeader,
   SearchField,
 } from "@/components/ui";
@@ -251,8 +250,13 @@ function PatientsContent() {
         </div>
       </section>
 
-      <ErrorText>{listQuery.error ? authErrorMessage(listQuery.error) : null}</ErrorText>
-
+      {listQuery.error ? (
+        <QueryErrorState
+          message={authErrorMessage(listQuery.error)}
+          onRetry={() => void listQuery.refetch()}
+        />
+      ) : (
+        <>
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2 px-1">
         <div>
           <h2 className="text-lg font-semibold text-text-strong">Lista de pacientes</h2>
@@ -336,6 +340,8 @@ function PatientsContent() {
             );
           })}
         </ul>
+      )}
+        </>
       )}
 
       <PatientEntryModal

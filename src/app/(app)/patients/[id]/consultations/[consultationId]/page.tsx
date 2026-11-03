@@ -5,8 +5,9 @@ import { useParams } from "next/navigation";
 import { FormEvent, useState } from "react";
 
 import { ManageConsultationActions } from "@/components/manage-consultation-actions";
-import { PageSkeleton } from "@/components/skeleton";
+import { PageSkeleton, QueryErrorState } from "@/components/skeleton";
 import { PrescriptionForm } from "@/components/prescription-form";
+import { StartConsultationButton } from "@/components/start-consultation-button";
 import { UnsavedLeaveGuard } from "@/components/unsaved-leave-guard";
 import {
   Badge,
@@ -31,13 +32,14 @@ import {
   completeConsultation,
   getConsultation,
   reopenConsultation,
+  revertStartConsultation,
   startConsultation,
   updateConsultation,
   uploadConsultationAttachment,
   type Consultation,
   type ConsultationStatus,
 } from "@/lib/api/consultations";
-import { scheduleModeLabel } from "@/lib/medication-schedule";
+import { formatDoseDisplay, scheduleModeLabel } from "@/lib/medication-schedule";
 import { useAuthStore } from "@/stores/auth-store";
 
 function statusLabel(status: ConsultationStatus) {
@@ -83,14 +85,12 @@ function ConsultationDetailEditor({
   consultationId,
   attachments,
   allMeds,
-  consultError,
 }: {
   c: Consultation;
   patientId: string;
   consultationId: string;
   attachments: AttachmentMeta[];
   allMeds: Medication[];
-  consultError: unknown;
 }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
@@ -158,6 +158,17 @@ function ConsultationDetailEditor({
     onError: (err) => setError(authErrorMessage(err)),
   });
 
+  const revertStart = useMutation({
+    mutationFn: () => revertStartConsultation(patientId, consultationId),
+    onSuccess: async () => {
+      setError(null);
+      await queryClient.invalidateQueries({ queryKey: ["consultation", patientId, consultationId] });
+      await queryClient.invalidateQueries({ queryKey: ["consultations", patientId] });
+      await queryClient.invalidateQueries({ queryKey: ["my-consultations"] });
+    },
+    onError: (err) => setError(authErrorMessage(err)),
+  });
+
   const reopen = useMutation({
     mutationFn: () => reopenConsultation(patientId, consultationId),
     onSuccess: async () => {
@@ -205,6 +216,14 @@ function ConsultationDetailEditor({
             m.originConsultationId === consultationId || m.lastConsultationId === consultationId,
         );
   const consultFiles: AttachmentMeta[] = attachments.filter((a) => a.entityId === consultationId);
+  const canRevertStart =
+    c.status === "IN_PROGRESS" &&
+    !dirty &&
+    !c.anamnesis &&
+    !c.recommendations &&
+    !c.clinicalNotes &&
+    linkedMeds.length === 0 &&
+    consultFiles.length === 0;
 
   async function saveDraft(): Promise<boolean> {
     try {
@@ -229,8 +248,21 @@ function ConsultationDetailEditor({
         actions={
           <div className="flex flex-wrap gap-2">
             {c?.status === "SCHEDULED" ? (
-              <Button type="button" onClick={() => start.mutate()} disabled={start.isPending}>
-                Iniciar consulta
+              <StartConsultationButton
+                scheduledAt={c.scheduledAt}
+                onStart={() => start.mutate()}
+                busy={start.isPending}
+                label="Iniciar consulta"
+              />
+            ) : null}
+            {canRevertStart ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => revertStart.mutate()}
+                disabled={revertStart.isPending}
+              >
+                {revertStart.isPending ? "Desfazendo…" : "Desfazer início"}
               </Button>
             ) : null}
             {c?.status === "COMPLETED" ? (
@@ -243,7 +275,7 @@ function ConsultationDetailEditor({
                 {reopen.isPending ? "Reabrindo…" : "Editar consulta"}
               </Button>
             ) : null}
-            {editable ? (
+            {c?.status === "IN_PROGRESS" ? (
               <Button
                 type="button"
                 variant="accent"
@@ -292,7 +324,6 @@ function ConsultationDetailEditor({
       ) : null}
 
       <ErrorText>{error}</ErrorText>
-      <ErrorText>{consultError ? authErrorMessage(consultError) : null}</ErrorText>
 
       <form className="space-y-5" onSubmit={onSave}>
           <SectionCard title="Identificação">
@@ -347,14 +378,21 @@ function ConsultationDetailEditor({
               <EmptyState>Nenhuma medicação vinculada ainda.</EmptyState>
             ) : (
               <ul className="mb-4 space-y-2">
-                {linkedMeds.map((m) => (
+                {linkedMeds.map((m) => {
+                  const doseLabel = formatDoseDisplay(m.dose, m.doseUnit);
+                  return (
                   <li
                     key={m.id}
                     className="rounded-xl border border-line bg-soft/50 px-3 py-2 text-sm"
                   >
                     <p className="font-semibold text-text-strong">
                       {m.name}
-                      {m.dose ? <span className="font-normal text-muted"> · {m.dose}</span> : null}
+                      {doseLabel ? (
+                        <span className="font-normal text-muted">
+                          {" "}
+                          · {doseLabel}
+                        </span>
+                      ) : null}
                     </p>
                     <p className="text-xs text-muted">
                       {scheduleModeLabel(m.scheduleMode)}
@@ -367,7 +405,8 @@ function ConsultationDetailEditor({
                         : " · alterada aqui"}
                     </p>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
             {editable ? (
@@ -403,14 +442,16 @@ function ConsultationDetailEditor({
               <Button type="submit" disabled={save.isPending}>
                 Salvar rascunho
               </Button>
-              <Button
-                type="button"
-                variant="accent"
-                onClick={() => complete.mutate()}
-                disabled={complete.isPending}
-              >
-                Salvar e concluir
-              </Button>
+              {c.status === "IN_PROGRESS" ? (
+                <Button
+                  type="button"
+                  variant="accent"
+                  onClick={() => complete.mutate()}
+                  disabled={complete.isPending}
+                >
+                  Salvar e concluir
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </form>
@@ -445,6 +486,15 @@ export default function ConsultationDetailPage() {
   const c = consult.data;
   const editorKey = `${consultationId}-${consult.dataUpdatedAt ?? "loading"}`;
 
+  if (consult.error) {
+    return (
+      <QueryErrorState
+        message={authErrorMessage(consult.error)}
+        onRetry={() => void consult.refetch()}
+      />
+    );
+  }
+
   if (consult.isLoading || !c) {
     return <PageSkeleton variant="form" />;
   }
@@ -457,7 +507,6 @@ export default function ConsultationDetailPage() {
       consultationId={consultationId}
       attachments={attachments.data ?? []}
       allMeds={allMeds.data ?? []}
-      consultError={consult.error}
     />
   );
 }

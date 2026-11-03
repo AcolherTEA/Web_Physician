@@ -5,11 +5,10 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 
 import { PatientEntryModal, type PatientEntryTarget } from "@/components/patient-entry-modal";
-import { PageSkeleton } from "@/components/skeleton";
+import { PageSkeleton, QueryErrorState } from "@/components/skeleton";
 import {
   Avatar,
   EmptyState,
-  ErrorText,
   HistoryBackButton,
   PageHeader,
   StatusBadge,
@@ -37,7 +36,17 @@ export default function CaregiverDetailPage() {
       </div>
     );
   }
-  if (query.error) return <ErrorText>{authErrorMessage(query.error)}</ErrorText>;
+  if (query.error) {
+    return (
+      <div>
+        <HistoryBackButton fallbackHref="/caregivers" className="mb-4" />
+        <QueryErrorState
+          message={authErrorMessage(query.error)}
+          onRetry={() => void query.refetch()}
+        />
+      </div>
+    );
+  }
   const caregiver = query.data;
   if (!caregiver) return <EmptyState>Cuidador não encontrado.</EmptyState>;
 

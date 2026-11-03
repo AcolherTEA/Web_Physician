@@ -154,6 +154,28 @@ export function scheduleModeLabel(mode?: string | null) {
   return SCHEDULE_OPTIONS.find((o) => o.value === mode)?.label ?? mode ?? "—";
 }
 
+const UNIT_LABEL_PATTERN = (() => {
+  const labels = DOSE_UNITS.filter((u) => u.code !== "OTHER").map((u) =>
+    u.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+  );
+  return new RegExp(`(?:${labels.join("|")})$`, "i");
+})();
+
+/** Exibe dose com unidade (rótulo), sem duplicar se `dose` já trouxer o sufixo. */
+export function formatDoseDisplay(
+  dose?: string | null,
+  doseUnit?: string | null,
+): string {
+  const amount = dose?.trim() ?? "";
+  if (!amount) return "";
+  if (UNIT_LABEL_PATTERN.test(amount)) return amount;
+  const code = doseUnit?.trim().toUpperCase() ?? "";
+  if (!code || code === "OTHER") return amount;
+  const meta = DOSE_UNITS.find((u) => u.code === code);
+  if (!meta) return amount;
+  return `${amount} ${meta.label}`;
+}
+
 export function draftToSaveBody(
   draft: PrescriptionDraft,
   consultationId?: string,

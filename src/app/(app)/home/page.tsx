@@ -6,16 +6,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useMemo, useState } from "react";
 
+import { AttentionPanel } from "@/components/attention-panel";
 import { DatePickerButton } from "@/components/date-picker";
-import { Skeleton } from "@/components/skeleton";
+import { QueryErrorState, Skeleton } from "@/components/skeleton";
 import { ManageConsultationActions } from "@/components/manage-consultation-actions";
 import { NewConsultationFlow } from "@/components/new-consultation-flow";
+import { StartConsultationButton } from "@/components/start-consultation-button";
 import {
   Avatar,
   Badge,
   Button,
   EmptyState,
-  ErrorText,
   MetricCard,
   SearchField,
 } from "@/components/ui";
@@ -37,6 +38,7 @@ import {
   type ConsultationStatus,
 } from "@/lib/api/consultations";
 import { useAuthStore } from "@/stores/auth-store";
+import { useWorkplaceStore } from "@/stores/workplace-store";
 
 function greetingForHour(hour: number) {
   if (hour < 12) return "Bom dia";
@@ -96,6 +98,8 @@ export default function AgendaHomePage() {
   const [search, setSearch] = useState("");
   const [day, setDay] = useState(() => startOfLocalDay(new Date()));
   const [newConsultOpen, setNewConsultOpen] = useState(false);
+  const [allSites, setAllSites] = useState(false);
+  const careSiteId = useWorkplaceStore((s) => s.careSiteId);
   const now = useMemo(() => new Date(), []);
 
   const from = startOfLocalDay(day);
@@ -108,7 +112,7 @@ export default function AgendaHomePage() {
     refetchInterval: 60_000,
   });
 
-  const items = useMemo(() => {
+  const allItems = useMemo(() => {
     const list = [...(query.data ?? [])].filter((c) => c.status !== "CANCELLED");
     list.sort((a, b) => {
       const sa = a.scheduledAt ? new Date(a.scheduledAt).getTime() : 0;
@@ -117,6 +121,14 @@ export default function AgendaHomePage() {
     });
     return list;
   }, [query.data]);
+  const items = useMemo(
+    () =>
+      allSites || !careSiteId
+        ? allItems
+        : allItems.filter((c) => !c.careSiteId || c.careSiteId === careSiteId),
+    [allItems, allSites, careSiteId],
+  );
+  const hiddenOtherSites = allItems.length - items.length;
 
   const stats = useMemo(() => dayStats(items, now), [items, now]);
 
@@ -198,7 +210,7 @@ export default function AgendaHomePage() {
         >
           <ChevronLeft size={18} />
         </button>
-        <p className="px-1 text-sm font-semibold capitalize text-text-strong">
+        <p className="px-1 text-sm font-semibold text-text-strong first-letter:uppercase">
           {isToday ? `Hoje, ${dayLabel.replace(/^.*?,\s*/, "")}` : dayLabel}
         </p>
         <button
@@ -223,8 +235,13 @@ export default function AgendaHomePage() {
         />
       </div>
 
-      <ErrorText>{query.error ? authErrorMessage(query.error) : null}</ErrorText>
-
+      {query.error ? (
+        <QueryErrorState
+          message={authErrorMessage(query.error)}
+          onRetry={() => void query.refetch()}
+        />
+      ) : (
+        <>
       <div className="grid grid-cols-2 divide-y divide-line/70 rounded-[1.25rem] border border-line/70 bg-card shadow-[var(--shadow-soft)] sm:grid-cols-5 sm:divide-x sm:divide-y-0">
         <div className="px-4 py-4 sm:px-5">
           <MetricCard label="No dia" value={stats.total} />
@@ -251,6 +268,8 @@ export default function AgendaHomePage() {
         </div>
       </div>
 
+      <AttentionPanel />
+
       <section className="rounded-[1.25rem] border border-line/80 bg-card p-5 shadow-[var(--shadow-card)] sm:p-6">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <h2 className="text-lg font-semibold text-text-strong">Agenda do dia</h2>
@@ -261,6 +280,22 @@ export default function AgendaHomePage() {
             Ir aos pacientes
           </Link>
         </div>
+        {careSiteId && (hiddenOtherSites > 0 || allSites) ? (
+          <p className="-mt-3 mb-4 text-xs text-muted">
+            {allSites
+              ? "Mostrando todas as unidades. "
+              : hiddenOtherSites === 1
+                ? "1 consulta em outra unidade não aparece aqui. "
+                : `${hiddenOtherSites} consultas em outras unidades não aparecem aqui. `}
+            <button
+              type="button"
+              className="font-semibold text-primary transition hover:text-primary-dark"
+              onClick={() => setAllSites((v) => !v)}
+            >
+              {allSites ? "Mostrar só a unidade selecionada" : "Ver todas as unidades"}
+            </button>
+          </p>
+        ) : null}
 
         {query.isLoading ? (
           <div className="space-y-4" role="status" aria-label="Carregando agenda">
@@ -288,6 +323,8 @@ export default function AgendaHomePage() {
           </ul>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }
@@ -370,9 +407,11 @@ function AgendaRow({ consultation: c, now }: { consultation: Consultation; now: 
               </Button>
             </Link>
             {c.status === "SCHEDULED" ? (
-              <Button type="button" onClick={() => startMut.mutate()} disabled={startMut.isPending}>
-                Iniciar
-              </Button>
+              <StartConsultationButton
+                scheduledAt={c.scheduledAt}
+                onStart={() => startMut.mutate()}
+                busy={startMut.isPending}
+              />
             ) : null}
             {c.status === "IN_PROGRESS" ? (
               <Link href={`/patients/${patientId}/consultations/${c.id}`}>

@@ -26,14 +26,14 @@ import { getPatientAnalytics, type PatientDetail } from "@/lib/api/patients";
 import { attentionReasons } from "@/lib/attention-reasons";
 import { SUPPORT_LEVEL_LABEL } from "@/lib/clinical-labels";
 import { higherIsBetter } from "@/lib/distribution";
+import { daysAgoKeyFortaleza, todayKeyFortaleza } from "@/lib/fortaleza-date";
+import { formatDoseDisplay } from "@/lib/medication-schedule";
 import { useAuthStore } from "@/stores/auth-store";
 
 const DAYS = 30;
 
 function daysAgoIso(days: number) {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d.toISOString().slice(0, 10);
+  return days === 0 ? todayKeyFortaleza() : daysAgoKeyFortaleza(days);
 }
 
 function pct(part: number, total: number) {
@@ -194,7 +194,7 @@ export function PatientSummary({ patient }: { patient: PatientDetail }) {
       .filter((t): t is NonNullable<typeof t> => !!t && t.tone !== "flat")
       .sort((a, b) => (a.tone === "down" ? 0 : 1) - (b.tone === "down" ? 0 : 1))
       .slice(0, 2);
-    return { cycles: complete + partial, complete, crises, meds, trends };
+    return { cycles: complete + partial, complete, crises, meds, trends, fill: data.diaryFill };
   }, [analyticsQuery.data]);
 
   const { next, last } = lastAndNext(pageContent(consultationsQuery.data));
@@ -259,19 +259,24 @@ export function PatientSummary({ patient }: { patient: PatientDetail }) {
             <Muted>Nenhuma medicação ativa.</Muted>
           ) : (
             <ul className="space-y-1.5">
-              {activeMeds.slice(0, 4).map((m) => (
-                <li key={m.id} className="flex items-baseline justify-between gap-3">
-                  <span className="min-w-0 truncate font-medium text-text-strong">
-                    {m.name}
-                    {m.dose ? <span className="font-normal text-muted"> · {m.dose}</span> : null}
-                  </span>
-                  {m.times?.length ? (
-                    <span className="shrink-0 text-xs tabular-nums text-muted">
-                      {m.times.map((t) => t.slice(0, 5)).join(" · ")}
+              {activeMeds.slice(0, 4).map((m) => {
+                const doseLabel = formatDoseDisplay(m.dose, m.doseUnit);
+                return (
+                  <li key={m.id} className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 truncate font-medium text-text-strong">
+                      {m.name}
+                      {doseLabel ? (
+                        <span className="font-normal text-muted"> · {doseLabel}</span>
+                      ) : null}
                     </span>
-                  ) : null}
-                </li>
-              ))}
+                    {m.times?.length ? (
+                      <span className="shrink-0 text-xs tabular-nums text-muted">
+                        {m.times.map((t) => t.slice(0, 5)).join(" · ")}
+                      </span>
+                    ) : null}
+                  </li>
+                );
+              })}
               {activeMeds.length > 4 ? (
                 <li className="text-xs text-muted">+{activeMeds.length - 4} outras</li>
               ) : null}
@@ -282,13 +287,21 @@ export function PatientSummary({ patient }: { patient: PatientDetail }) {
         <SummaryCard href={`${base}/analysis`} icon={Activity} title={`Últimos ${DAYS} dias`} cta="Ver análises">
           {analyticsQuery.isLoading ? (
             <Loading />
-          ) : !period || period.cycles === 0 ? (
+          ) : !period || (period.cycles === 0 && !period.fill?.expected) ? (
             <Muted>Sem registros do diário no período.</Muted>
           ) : (
             <dl>
-              <Metric label="Diário completo" value={pct(period.complete, period.cycles)} />
+              <Metric
+                label="Diário preenchido"
+                value={
+                  period.fill?.expected
+                    ? `${pct(period.fill.filled, period.fill.expected)} · ${period.fill.filled} de ${period.fill.expected}`
+                    : "—"
+                }
+              />
+              <Metric label="Registros completos" value={pct(period.complete, period.cycles)} />
               <Metric label="Adesão à medicação" value={pct(period.meds.ok, period.meds.all)} />
-              <Metric label="Crises registradas" value={String(period.crises)} />
+              <Metric label="Crises no diário" value={String(period.crises)} />
               {period.trends.map((t) => (
                 <p
                   key={t.text}

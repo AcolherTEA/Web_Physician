@@ -31,6 +31,7 @@ export function fieldShortLabel(f: { fieldCode: string; fieldLabel: string }): s
 export function trendInsight(
   label: string,
   points: NumericPoint[],
+  higherIsBetter = true,
 ): { text: string; tone: "up" | "down" | "flat" } | null {
   const sorted = [...points].sort((a, b) => a.at.localeCompare(b.at));
   if (sorted.length < 4) return null;
@@ -48,10 +49,16 @@ export function trendInsight(
   if (Math.abs(pct) < 3) {
     return { text: `${label} estável no período`, tone: "flat" };
   }
-  if (pct > 0) {
-    return { text: `${label} +${pct}% no período`, tone: "up" };
-  }
-  return { text: `${label} ${pct}% no período`, tone: "down" };
+  const improved = pct > 0 === higherIsBetter;
+  return {
+    text: `${label} ${pct > 0 ? "+" : ""}${pct}% no período · ${improved ? "melhorou" : "piorou"}`,
+    tone: improved ? "up" : "down",
+  };
+}
+
+export function fillRate(fill: { expected: number; filled: number } | undefined) {
+  if (!fill || fill.expected <= 0) return null;
+  return Math.round((fill.filled / fill.expected) * 100);
 }
 
 export function rateInsight(label: string, numerator: number, denominator: number) {

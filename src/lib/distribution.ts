@@ -424,7 +424,7 @@ export function adherenceSlices(medications: AnalyticsMedicationSeries[]): Distr
   );
   return [
     { key: "asPlanned", label: "Conforme prescrito", value: totals.asPlanned, color: GOOD },
-    { key: "different", label: "Diferente", value: totals.different, color: "#FFB38A" },
+    { key: "different", label: "Dose diferente", value: totals.different, color: "#FFB38A" },
     { key: "skipped", label: "Pulada", value: totals.skipped, color: BAD },
     { key: "adhoc", label: "Avulsa", value: totals.adhoc, color: LAVENDER },
   ];

@@ -109,6 +109,20 @@ export function countByDay(items: Consultation[]): Map<string, number> {
   return map;
 }
 
+export const WORKDAY_MINUTES = (WORK_END_HOUR - WORK_START_HOUR) * 60;
+
+export function bookedMinutesByDay(items: Consultation[]): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const c of items) {
+    const start = plannedStart(c);
+    const end = plannedEnd(c);
+    if (!start || !end || !occupiesSchedule(c)) continue;
+    const key = toDateKey(start);
+    map.set(key, (map.get(key) ?? 0) + durationMinutes(start, end));
+  }
+  return map;
+}
+
 export function densityColor(count: number, max: number) {
   // empty → cream; busy → soft coral → deep rose (calendar density)
   if (count <= 0 || max <= 0) return "rgb(252, 247, 240)";
@@ -221,6 +235,29 @@ export function findContainingFreeInterval(
   end: Date,
 ): FreeInterval | null {
   return free.find((g) => intervalContains(g, start, end)) ?? null;
+}
+
+/**
+ * Recorta intervalos livres para depois de `now` (com tolerância de 1 min).
+ * Usado para não oferecer/encaixar horários que já passaram.
+ */
+export function futureFreeIntervals(
+  free: FreeInterval[],
+  now = new Date(),
+  toleranceMs = 60_000,
+): FreeInterval[] {
+  const cutoff = now.getTime() - toleranceMs;
+  const out: FreeInterval[] = [];
+  for (const gap of free) {
+    if (gap.end.getTime() <= cutoff) continue;
+    const startMs = Math.max(gap.start.getTime(), now.getTime());
+    if (gap.end.getTime() - startMs < 60_000) continue;
+    out.push({
+      start: new Date(Math.max(gap.start.getTime(), now.getTime())),
+      end: new Date(gap.end),
+    });
+  }
+  return out;
 }
 
 /** Earliest free gap that can hold `durationMin`, placed at the start of that gap. */

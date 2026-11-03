@@ -7,9 +7,10 @@ import { useParams } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageSkeleton, QueryErrorState, Skeleton } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
-import { Button, EmptyState, Field, PageHeader, SoftSelect } from "@/components/ui";
+import { Badge, Button, EmptyState, Field, PageHeader, SoftSelect } from "@/components/ui";
 import {
   deleteMedication,
+  getInsights,
   listAdministrations,
   listMedications,
   saveMedication,
@@ -17,9 +18,13 @@ import {
 } from "@/lib/api/clinical";
 import { friendlyError } from "@/lib/api/client";
 import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
+import { adminStatusBadge, adminStatusLabel } from "@/lib/display-status";
+import { daysAgoKeyFortaleza, formatDateTimePt, todayKeyFortaleza } from "@/lib/fortaleza-date";
+import { formatDoseDisplay, scheduleModeLabel } from "@/lib/medication-schedule";
 import { useAuthStore } from "@/stores/auth-store";
 
 const DOSE_UNITS = ["ML", "MG", "G", "MCG", "DROP", "CAPSULE", "TABLET", "SACHET", "IU", "PUFF", "OTHER"];
+const PERIOD_DAYS = 30;
 
 export default function MedicationsPage() {
   const params = useParams<{ id: string }>();
@@ -34,14 +39,22 @@ export default function MedicationsPage() {
   const [times, setTimes] = useState("08:00,20:00");
   const [deleteTarget, setDeleteTarget] = useState<Medication | null>(null);
 
+  const from = daysAgoKeyFortaleza(PERIOD_DAYS);
+  const to = todayKeyFortaleza();
+
   const meds = useQuery({
     queryKey: ["medications", patientId],
     queryFn: () => listMedications(patientId),
     enabled: !!session && !!patientId,
   });
   const admins = useQuery({
-    queryKey: ["administrations", patientId],
-    queryFn: () => listAdministrations(patientId, undefined, undefined, { size: MAX_PAGE_SIZE }),
+    queryKey: ["administrations", patientId, from, to],
+    queryFn: () => listAdministrations(patientId, from, to, { size: MAX_PAGE_SIZE }),
+    enabled: !!session && !!patientId,
+  });
+  const insights = useQuery({
+    queryKey: ["insights", patientId, from, to],
+    queryFn: () => getInsights(patientId, from, to),
     enabled: !!session && !!patientId,
   });
 
@@ -85,7 +98,8 @@ export default function MedicationsPage() {
   }
 
   const adminRows = pageContent(admins.data);
-  const adherence = summarizeAdherence(adminRows);
+  const adherence = insights.data?.medicationAdherence;
+  const truncated = (admins.data?.totalElements ?? 0) > adminRows.length;
 
   if (meds.isLoading) return <PageSkeleton variant="list" />;
   if (meds.error) {
@@ -103,14 +117,15 @@ export default function MedicationsPage() {
 
       <section className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
-          ["Conforme prescrito", adherence.asPlanned],
-          ["Puladas", adherence.skipped],
-          ["Diferentes", adherence.different],
-          ["Avulsas", adherence.adhoc],
+          ["Conforme prescrito", adherence?.asPlanned ?? "—"],
+          ["Puladas", adherence?.skipped ?? "—"],
+          ["Dose diferente", adherence?.different ?? "—"],
+          ["Avulsas", adherence?.adhoc ?? "—"],
         ].map(([label, value]) => (
           <div key={label as string} className="rounded-2xl border border-line bg-card shadow-[var(--shadow-card)] p-4">
             <p className="text-xs uppercase tracking-wide text-muted">{label}</p>
             <p className="mt-1 text-2xl font-bold text-text-strong">{value}</p>
+            <p className="mt-1 text-[11px] text-muted">nos últimos {PERIOD_DAYS} dias</p>
           </div>
         ))}
       </section>
@@ -176,10 +191,15 @@ export default function MedicationsPage() {
       <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-muted">
         Administrações recentes
       </h2>
+      {truncated ? (
+        <p className="mb-2 text-xs text-muted">
+          Mostrando {adminRows.length} de {String(admins.data?.totalElements)} no período.
+        </p>
+      ) : null}
       {admins.isLoading ? (
         <Skeleton className="h-32 w-full rounded-2xl" />
       ) : !adminRows.length ? (
-        <EmptyState>Nenhuma administração registrada.</EmptyState>
+        <EmptyState>Nenhuma administração nos últimos {PERIOD_DAYS} dias.</EmptyState>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-line bg-card shadow-[var(--shadow-card)]">
           <table className="w-full min-w-[28rem] text-left text-sm">
@@ -193,11 +213,13 @@ export default function MedicationsPage() {
             <tbody>
               {adminRows.slice(0, 40).map((a) => (
                 <tr key={a.id} className="border-b border-line last:border-0">
-                  <td className="px-4 py-3 text-muted">{a.administeredAt}</td>
+                  <td className="px-4 py-3 text-muted">{formatDateTimePt(a.administeredAt)}</td>
                   <td className="px-4 py-3 font-medium">
                     {a.medicationName || "—"} {a.medicationDose || a.actualDose || ""}
                   </td>
-                  <td className="px-4 py-3">{a.status}</td>
+                  <td className="px-4 py-3">
+                    <Badge variant={adminStatusBadge(a.status)}>{adminStatusLabel(a.status)}</Badge>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -209,18 +231,19 @@ export default function MedicationsPage() {
 }
 
 function MedicationCard({ med, onDelete }: { med: Medication; onDelete: () => void }) {
+  const doseLabel = formatDoseDisplay(med.dose, med.doseUnit);
   return (
     <div className="rounded-2xl border border-line bg-card shadow-[var(--shadow-card)] p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="font-semibold text-text-strong">
             {med.name}{" "}
-            <span className="text-sm font-normal text-muted">
-              {med.dose} {med.doseUnit}
-            </span>
+            {doseLabel ? (
+              <span className="text-sm font-normal text-muted">{doseLabel}</span>
+            ) : null}
           </p>
           <p className="text-xs text-muted">
-            {med.active ? "Ativa" : "Inativa"} · {med.scheduleMode}
+            {med.active ? "Ativa" : "Inativa"} · {scheduleModeLabel(med.scheduleMode)}
             {med.times?.length ? ` · ${med.times.join(", ")}` : ""}
           </p>
           {med.notes ? <p className="mt-1 text-sm text-text">{med.notes}</p> : null}
@@ -233,11 +256,3 @@ function MedicationCard({ med, onDelete }: { med: Medication; onDelete: () => vo
   );
 }
 
-function summarizeAdherence(admins: Array<{ status: string }>) {
-  return {
-    asPlanned: admins.filter((a) => a.status === "AS_PLANNED").length,
-    skipped: admins.filter((a) => a.status === "SKIPPED").length,
-    different: admins.filter((a) => a.status === "DIFFERENT").length,
-    adhoc: admins.filter((a) => a.status === "ADHOC").length,
-  };
-}

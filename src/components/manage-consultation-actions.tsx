@@ -10,6 +10,7 @@ import { Button, ErrorText } from "@/components/ui";
 import {
   DEFAULT_DURATION_MINUTES,
   plannedEnd,
+  formatTime,
   plannedStart,
 } from "@/lib/consultation-agenda";
 import { authErrorMessage } from "@/lib/api/client";
@@ -50,6 +51,7 @@ export function ManageConsultationActions({
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
 
   const canManage = c.status === "SCHEDULED" || c.status === "IN_PROGRESS";
+  const canReschedule = c.status === "SCHEDULED";
 
   const invalidate = async () => {
     await queryClient.invalidateQueries({ queryKey: ["my-consultations"] });
@@ -97,7 +99,7 @@ export function ManageConsultationActions({
       <ConfirmDialog
         open={cancelOpen}
         title="Cancelar consulta?"
-        description={`A consulta “${c.title?.trim() || "Consulta médica"}” será marcada como cancelada.`}
+        description={cancelDescription(c)}
         confirmLabel="Cancelar consulta"
         cancelLabel="Manter"
         danger
@@ -126,16 +128,18 @@ export function ManageConsultationActions({
             {error}
           </span>
         ) : null}
-        <button
-          type="button"
-          className="rounded-full p-2 text-muted transition duration-200 hover:bg-soft hover:text-text-strong disabled:opacity-50"
-          disabled={busy}
-          onClick={() => setRescheduleOpen(true)}
-          title="Reagendar"
-          aria-label="Reagendar"
-        >
-          <Clock3 size={16} strokeWidth={1.75} />
-        </button>
+        {canReschedule ? (
+          <button
+            type="button"
+            className="rounded-full p-2 text-muted transition duration-200 hover:bg-soft hover:text-text-strong disabled:opacity-50"
+            disabled={busy}
+            onClick={() => setRescheduleOpen(true)}
+            title="Reagendar"
+            aria-label="Reagendar"
+          >
+            <Clock3 size={16} strokeWidth={1.75} />
+          </button>
+        ) : null}
         <button
           type="button"
           className="rounded-full p-2 text-muted transition duration-200 hover:bg-danger-soft hover:text-danger disabled:opacity-50"
@@ -155,35 +159,39 @@ export function ManageConsultationActions({
     <div className={compact ? "space-y-1" : "space-y-2"}>
       <ErrorText>{error}</ErrorText>
       <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="secondary"
-          className={compact ? "px-2.5 py-1.5 text-xs" : undefined}
-          disabled={busy || !c.scheduledAt}
-          onClick={() => onShift(-30)}
-          title="Adiantar 30 minutos"
-        >
-          Adiantar 30 min
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          className={compact ? "px-2.5 py-1.5 text-xs" : undefined}
-          disabled={busy || !c.scheduledAt}
-          onClick={() => onShift(30)}
-          title="Adiar 30 minutos"
-        >
-          Adiar 30 min
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          className={compact ? "px-2.5 py-1.5 text-xs" : undefined}
-          disabled={busy}
-          onClick={() => setRescheduleOpen(true)}
-        >
-          Reagendar
-        </Button>
+        {canReschedule ? (
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              className={compact ? "px-2.5 py-1.5 text-xs" : undefined}
+              disabled={busy || !c.scheduledAt}
+              onClick={() => onShift(-30)}
+              title="Adiantar 30 minutos"
+            >
+              Adiantar 30 min
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              className={compact ? "px-2.5 py-1.5 text-xs" : undefined}
+              disabled={busy || !c.scheduledAt}
+              onClick={() => onShift(30)}
+              title="Adiar 30 minutos"
+            >
+              Adiar 30 min
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              className={compact ? "px-2.5 py-1.5 text-xs" : undefined}
+              disabled={busy}
+              onClick={() => setRescheduleOpen(true)}
+            >
+              Reagendar
+            </Button>
+          </>
+        ) : null}
         <Button
           type="button"
           variant="ghost"
@@ -197,4 +205,11 @@ export function ManageConsultationActions({
       {dialogs}
     </div>
   );
+}
+
+function cancelDescription(c: Consultation) {
+  const start = plannedStart(c);
+  const who = c.patientName?.trim() || "este paciente";
+  const when = start ? ` de ${start.toLocaleDateString("pt-BR")} às ${formatTime(start)}` : "";
+  return `A consulta${when} com ${who} será cancelada. O cuidador será avisado.`;
 }
