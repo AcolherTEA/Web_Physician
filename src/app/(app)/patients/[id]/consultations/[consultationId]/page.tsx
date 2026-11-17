@@ -379,7 +379,7 @@ function ConsultationDetailEditor({
           </SectionCard>
 
           <SectionCard
-            title="Anamnese"
+            title="Anotações"
             description="Cole texto clínico ou anexe arquivo (PDF/imagem)."
           >
             <textarea

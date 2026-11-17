@@ -123,7 +123,7 @@ export function previewCourseHint(draft: {
     const planned = plannedIntervalDoses(draft.durationDays, draft.intervalHours);
     if (!planned) return "Informe duração e intervalo.";
     return until
-      ? `≈ ${planned} doses · previsão até ${until} se pontual (atrasos alongam o calendário).`
+      ? `≈ ${planned} doses · previsão até ${until} (grade fixa; atrasos não deslocam horários).`
       : `≈ ${planned} doses (informe a data de início).`;
   }
   return until

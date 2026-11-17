@@ -13,7 +13,7 @@ import { PatientSummary } from "@/components/patient-summary";
 import { PageSkeleton, QueryErrorState, Skeleton } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
 import { Badge, Button, EmptyState, Field, SectionCard } from "@/components/ui";
-import { friendlyError } from "@/lib/api/client";
+import { apiFetchRaw, friendlyError } from "@/lib/api/client";
 import { listConsultations } from "@/lib/api/consultations";
 import { MAX_PAGE_SIZE, pageContent } from "@/lib/api/pagination";
 import {
@@ -50,6 +50,7 @@ export default function PatientDetailPage() {
   const toast = useToast();
   const [inviteEmail, setInviteEmail] = useState("");
   const [editOpen, setEditOpen] = useState(false);
+  const [pdfPending, setPdfPending] = useState(false);
 
   const query = useQuery({
     queryKey: ["patient", patientId],
@@ -139,6 +140,32 @@ export default function PatientDetailPage() {
       ) : null}
 
       <PatientSummary patient={patient} />
+
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={pdfPending}
+          onClick={() => {
+            setPdfPending(true);
+            void apiFetchRaw(`/api/v1/patients/${patientId}/report.pdf`)
+              .then(async (res) => {
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `relatorio-${patient.fullName?.split(/\s+/)[0] ?? "paciente"}.pdf`;
+                a.click();
+                URL.revokeObjectURL(url);
+                toast.success("PDF baixado.");
+              })
+              .catch((err) => toast.error(friendlyError(err)))
+              .finally(() => setPdfPending(false));
+          }}
+        >
+          {pdfPending ? "Gerando PDF…" : "Baixar relatório PDF"}
+        </Button>
+      </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
         <SectionCard

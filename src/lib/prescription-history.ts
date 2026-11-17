@@ -49,14 +49,18 @@ export function classifyPrescriptionEvent(event: AuditEvent): PrescriptionHistor
   return "altered";
 }
 
-export function prescriptionEventLabel(kind: PrescriptionHistoryKind): string {
+export function prescriptionEventLabel(
+  kind: PrescriptionHistoryKind,
+  actorRole?: string | null,
+): string {
+  const byCaregiver = (actorRole ?? "").toUpperCase() === "CAREGIVER";
   switch (kind) {
     case "prescribed":
-      return "Prescreveu";
+      return byCaregiver ? "Cuidador incluiu" : "Prescreveu";
     case "altered":
-      return "Alterou";
+      return byCaregiver ? "Cuidador alterou" : "Alterou";
     case "removed":
-      return "Removeu";
+      return byCaregiver ? "Cuidador removeu/parou" : "Removeu";
   }
 }
 

@@ -312,7 +312,7 @@ export default function MedicationsPage() {
                   <div className="min-w-0 rounded-[1.25rem] border border-line/80 bg-card px-4 py-3 shadow-[var(--shadow-soft)]">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant={historyBadgeVariant(kind)}>
-                        {prescriptionEventLabel(kind)}
+                        {prescriptionEventLabel(kind, event.actorRole)}
                       </Badge>
                       <span className="text-xs tabular-nums text-muted">
                         {formatDateTimePt(event.occurredAt)}

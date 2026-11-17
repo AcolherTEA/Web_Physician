@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Activity, ClipboardPlus, FileText, Paperclip, Stethoscope } from "lucide-react";
+import { Activity, CalendarDays, ClipboardPlus, FileText, Paperclip, Stethoscope } from "lucide-react";
 import { Suspense } from "react";
 
 import { PageSkeleton } from "@/components/skeleton";
@@ -14,6 +14,12 @@ const CARDS = [
     title: "Medicações",
     body: "Prescrever, ajustar e acompanhar adesão — incluindo doses avulsas do cuidador.",
     icon: ClipboardPlus,
+  },
+  {
+    href: "care-events",
+    title: "Agenda de eventos",
+    body: "Terapias, fisioterapia e outros — presença e observações do cuidador.",
+    icon: CalendarDays,
   },
   {
     href: "monitors",
